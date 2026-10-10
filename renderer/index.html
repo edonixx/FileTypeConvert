@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'">
+  <title>File Converter</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>File Converter</h1>
+    <p class="sub">Video, audio, images and documents</p>
+  </header>
+
+  <div id="warning" class="warning" hidden></div>
+
+  <label id="drop" class="drop" tabindex="0">
+    <strong>Drop files here</strong>
+    <span>or click to choose</span>
+  </label>
+
+  <section id="list-wrap" hidden>
+    <div class="toolbar">
+      <label>Convert all to
+        <select id="all-target"><option value="">Choose…</option></select>
+      </label>
+      <button id="clear" class="ghost">Clear list</button>
+    </div>
+    <ul id="list"></ul>
+  </section>
+
+  <footer>
+    <div class="dest">
+      <span>Save to:</span>
+      <span id="dest-label">same folder as each file</span>
+      <button id="dest-pick" class="ghost">Change</button>
+      <button id="dest-reset" class="ghost" hidden>Reset</button>
+    </div>
+    <button id="go" class="primary" disabled>Convert</button>
+  </footer>
+
+  <template id="row">
+    <li class="row">
+      <span class="badge"></span>
+      <span class="name"></span>
+      <select class="target"></select>
+      <span class="status"><span class="bar"><span></span></span><span class="msg"></span></span>
+      <button class="ghost show">Show</button>
+      <button class="ghost remove" title="Remove">✕</button>
+    </li>
+  </template>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

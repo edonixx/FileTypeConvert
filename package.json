@@ -1,40 +1,105 @@
 {
   "name": "file-converter",
   "productName": "File Converter",
-  "version": "0.1.0",
-  "description": "Desktop app that converts video, audio, images and documents between formats",
-  "main": "main.js",
+  "version": "0.2.0",
+  "description": "Desktop app that converts images, audio, video, documents, PDFs, spreadsheets, ebooks, archives and subtitles",
+  "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node scripts/smoke-test.js",
-    "dist": "electron-builder"
+    "test": "node --test tests/*.test.js",
+    "smoke": "node scripts/smoke-test.js",
+    "dist": "electron-builder",
+    "dist:win": "electron-builder --win",
+    "dist:mac": "electron-builder --mac",
+    "dist:linux": "electron-builder --linux"
   },
   "author": "Oj",
   "license": "MIT",
   "dependencies": {
+    "7zip-bin": "^5.2.0",
+    "exceljs": "^4.4.0",
+    "fast-xml-parser": "^5.11.2",
     "ffmpeg-static": "^5.2.0",
+    "heic-decode": "^2.1.0",
+    "marked": "^18.1.0",
+    "mupdf": "^1.28.1",
     "pdf-lib": "^1.17.1",
-    "sharp": "^0.33.5"
+    "sharp": "^0.35.5",
+    "smol-toml": "^1.9.1",
+    "sql.js": "^1.14.2",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron": "^44.7.0",
+    "electron-builder": "^26.15.3"
   },
   "build": {
     "appId": "com.oj.fileconverter",
+    "productName": "File Converter",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "renderer/**/*",
+      "build/icon.png",
+      "package.json",
+      "!**/*.map",
+      "!node_modules/sql.js/dist/{sql-asm*,sql-wasm-debug*,sql-wasm-browser*,worker.*,*.zip}",
+      "!node_modules/mupdf/dist/*.br",
+      "!node_modules/7zip-bin/*.pdf",
+      "!node_modules/libheif-js/libheif/**",
+      "!node_modules/libheif-js/libheif-wasm/{libheif.js,libheif.wasm,*.mjs}"
+    ],
     "asarUnpack": [
       "node_modules/ffmpeg-static/**",
+      "node_modules/7zip-bin/**",
       "node_modules/sharp/**",
-      "node_modules/@img/**"
+      "node_modules/@img/**",
+      "node_modules/mupdf/**",
+      "node_modules/sql.js/**"
     ],
     "mac": {
-      "target": "dmg"
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.utilities",
+      "icon": "build/icon.png",
+      "files": [
+        "!node_modules/7zip-bin/{linux,win}/**"
+      ]
     },
     "win": {
-      "target": "nsis"
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png",
+      "files": [
+        "!node_modules/7zip-bin/{linux,mac}/**"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
     },
     "linux": {
-      "target": "AppImage"
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "maintainer": "Oj",
+      "files": [
+        "!node_modules/7zip-bin/{mac,win}/**"
+      ]
     }
+  },
+  "overrides": {
+    "uuid": "^11.1.1"
+  },
+  "engines": {
+    "node": ">=20.9"
   }
 }

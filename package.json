@@ -48,7 +48,6 @@
       "!**/*.map",
       "!node_modules/sql.js/dist/{sql-asm*,sql-wasm-debug*,sql-wasm-browser*,worker.*,*.zip}",
       "!node_modules/mupdf/dist/*.br",
-      "!node_modules/7zip-bin/*.pdf",
       "!node_modules/libheif-js/libheif/**",
       "!node_modules/libheif-js/libheif-wasm/{libheif.js,libheif.wasm,*.mjs}"
     ],

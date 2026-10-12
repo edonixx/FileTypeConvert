@@ -1,0 +1,74 @@
+// User settings, saved as JSON in the app's data folder so they survive
+// restarts (last output folder, theme, quality preset, chosen formats...).
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULTS = {
+  theme: 'system', // 'system' | 'light' | 'dark'
+  outputMode: 'source', // 'source' (next to each file) | 'custom'
+  outputDir: '',
+  conflict: 'rename', // 'rename' | 'skip' | 'overwrite'
+  preset: 'balanced',
+  advanced: {}, // option overrides on top of the preset
+  advancedOpen: false,
+  lastTargets: {}, // input format -> last chosen output
+  notify: true,
+  windowBounds: null,
+};
+
+const ENUMS = {
+  theme: ['system', 'light', 'dark'],
+  outputMode: ['source', 'custom'],
+  conflict: ['rename', 'skip', 'overwrite'],
+  preset: ['small', 'balanced', 'best'],
+};
+
+class Settings {
+  constructor(dir) {
+    this.file = path.join(dir, 'settings.json');
+    this.data = { ...DEFAULTS };
+    try {
+      this.data = this.sanitize({ ...DEFAULTS, ...JSON.parse(fs.readFileSync(this.file, 'utf8')) });
+    } catch {
+      // Missing or unreadable: start with defaults.
+    }
+    this.timer = null;
+  }
+
+  sanitize(d) {
+    for (const [k, allowed] of Object.entries(ENUMS)) if (!allowed.includes(d[k])) d[k] = DEFAULTS[k];
+    for (const k of ['advanced', 'lastTargets']) if (!d[k] || typeof d[k] !== 'object' || Array.isArray(d[k])) d[k] = {};
+    if (typeof d.outputDir !== 'string') d.outputDir = '';
+    return d;
+  }
+
+  get(key) {
+    return key ? this.data[key] : { ...this.data };
+  }
+
+  set(patch) {
+    this.data = this.sanitize({ ...this.data, ...patch });
+    this.saveSoon();
+    return this.get();
+  }
+
+  saveSoon() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.save(), 300);
+  }
+
+  // Write to a temp file then rename, so a crash can't leave half a file.
+  save() {
+    clearTimeout(this.timer);
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
+      fs.renameSync(tmp, this.file);
+    } catch {
+      // Not fatal: settings just won't persist this time.
+    }
+  }
+}
+
+module.exports = { Settings, DEFAULTS };

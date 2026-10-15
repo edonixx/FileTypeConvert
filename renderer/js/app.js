@@ -1,6 +1,6 @@
 // The main interface: file queue, format choice, options and progress.
 (() => {
-  const { $, $$, h, icon, fillIcons, bytes, duration, plural, toast, announce } = window.U;
+  const { $, $$, h, icon, fillIcons, bytes, duration, plural, ago, toast, announce } = window.U;
   const api = window.api;
 
   // ---------- state ----------
@@ -40,6 +40,7 @@
     const known = new Set(items.map((i) => i.file));
     let added = 0;
     let dupes = 0;
+    const fresh = [];
     for (const info of found) {
       if (known.has(info.file)) { dupes++; continue; }
       known.add(info.file);
@@ -48,17 +49,34 @@
       const it = { ...info, id: nextId++, target, status: 'idle', progress: 0, selected: false };
       items.push(it);
       byId.set(it.id, it);
+      fresh.push(it);
       added++;
     }
     hideDone();
     refresh();
+    loadPrevious(fresh);
     const unknown = found.filter((f) => !f.format).length;
     if (added) announce(`Added ${plural(added, 'file')}.`);
     if (truncated) toast('Only the first 5,000 files were added.', { kind: 'warn' });
     if (dupes && !added) toast(dupes === 1 ? 'That file is already in the list.' : 'Those files are already in the list.');
     if (unknown) toast(`${plural(unknown, 'file')} ${unknown === 1 ? 'is' : 'are'} of a type the app doesn't recognise. ${unknown === 1 ? 'It' : 'They'} can only be compressed or Base64-encoded.`, { kind: 'warn', timeout: 8000 });
     if (!found.length) toast('No files were found there.', { kind: 'warn' });
+    return fresh;
   }
+
+  // ---------- "already converted" hints from the history ----------
+  async function loadPrevious(list = items) {
+    if (!list.length) return;
+    const found = await api.history.matches(list.map((it) => it.file));
+    for (const it of list) {
+      it.previous = (found[it.file] || []).filter((p) => p.outputExists);
+      if (it.el) updateRow(it);
+    }
+  }
+
+  // The earlier conversion of this file to its chosen format, if its result
+  // is still there.
+  const previousFor = (it) => (it.target && it.previous ? it.previous.find((p) => p.to === it.target) : null);
 
   function removeItems(list) {
     const removable = list.filter((it) => !isBusy(it));
@@ -181,6 +199,7 @@
       e.stopPropagation();
       if (it.status === 'done' || it.status === 'skipped') api.reveal(it.output);
       else if (it.status === 'failed') showDetails(it);
+      else if (previousFor(it)) api.reveal(previousFor(it).output);
     });
     const el = h('div.qrow', { role: 'row', tabindex: '-1', dataset: { id: it.id } },
       h('span.c-name', { role: 'cell' },
@@ -218,7 +237,12 @@
 
     let text = STATUS_TEXT[it.status] || '';
     let ico = '';
-    if (it.status === 'idle') text = label ? 'Ready' : 'Choose a format';
+    const prev = it.status === 'idle' ? previousFor(it) : null;
+    if (it.status === 'idle') {
+      text = label ? 'Ready' : 'Choose a format';
+      if (prev) { text = 'Converted before'; ico = 'history'; }
+      else if (!label && it.previous && it.previous.length) text = `Choose a format · done before as ${it.previous[0].toLabel}`;
+    }
     if (it.status === 'converting') {
       const pct = Math.round((it.progress || 0) * 100);
       text = `Converting ${pct}%`;
@@ -229,16 +253,18 @@
     if (it.status === 'failed') { ico = 'alert'; text = it.error ? it.error.message : 'Failed'; }
     if (it.status === 'skipped') text = 'Skipped (already exists)';
     p.statusText.textContent = text;
-    p.statusText.title = it.status === 'failed' && it.error ? `${it.error.message} ${it.error.hint || ''}` : text;
+    p.statusText.title = it.status === 'failed' && it.error ? `${it.error.message} ${it.error.hint || ''}`
+      : prev ? `Already converted to ${prev.toLabel} ${ago(prev.time)}: ${prev.output}` : text;
     p.statusIco.textContent = '';
-    if (ico) p.statusIco.append(icon(ico));
+    if (ico) p.statusIco.append(icon(ico, ico === 'history' ? 'prev' : ''));
     p.bar.hidden = !(busy || it.status === 'done');
     p.bar.classList.toggle('indeterminate', it.status === 'converting' && !it.progress);
     p.barFill.style.width = `${Math.round((it.status === 'done' ? 1 : it.progress || 0) * 100)}%`;
 
-    p.actionBtn.hidden = !['done', 'failed', 'skipped'].includes(it.status) || !(it.output || it.error);
+    p.actionBtn.hidden = !(prev || (['done', 'failed', 'skipped'].includes(it.status) && (it.output || it.error)));
     p.actionBtn.textContent = it.status === 'failed' ? 'Why?' : 'Show';
-    p.actionBtn.dataset.tip = it.status === 'failed' ? 'What went wrong and what to try' : 'Show the converted file in its folder';
+    p.actionBtn.dataset.tip = it.status === 'failed' ? 'What went wrong and what to try'
+      : prev ? `Show the ${prev.toLabel} made ${ago(prev.time)}. Press Convert to make it again.` : 'Show the converted file in its folder';
     p.removeBtn.disabled = busy;
   }
 
@@ -423,6 +449,11 @@
         jobMembers.set(id, [it.id]);
         jobs.push({ id, input: it.file, to: it.target, outDir: outDir(), options: jobOptions(), conflict: settings.conflict });
       }
+    }
+    const again = ready.filter((it) => previousFor(it)).length;
+    if (again) {
+      toast(`${again === ready.length && again === 1 ? 'This file was' : `${plural(again, 'file')} ${again === 1 ? 'was' : 'were'}`} already converted to the same format before. Converting again.`,
+        { timeout: 6000, action: { label: 'Open History', run: () => openHistory() } });
     }
     const members = ready;
     for (const it of members) {
@@ -739,7 +770,7 @@
     ['Ctrl+O', 'Add files'], ['Ctrl+Shift+O', 'Add folder'], ['Ctrl+F', 'Choose format for all files'],
     ['Ctrl+Enter', 'Convert'], ['Ctrl+.', 'Cancel all'], ['Ctrl+A', 'Select all files in the list'],
     ['↑ / ↓', 'Move through the list'], ['Enter (on a file)', 'Choose that file\'s format'], ['Delete', 'Remove selected files from the list'],
-    ['Ctrl+Shift+L', 'Switch light/dark theme'], ['Ctrl+L', 'Details and log'], ['Ctrl + / Ctrl −', 'Make text bigger / smaller'], ['F1', 'Help'],
+    ['Ctrl+Shift+L', 'Switch light/dark theme'], ['Ctrl+H', 'History of past conversions'], ['Ctrl+L', 'Details and log'], ['Ctrl + / Ctrl −', 'Make text bigger / smaller'], ['F1', 'Help'],
   ];
 
   function renderHelp() {
@@ -765,6 +796,105 @@
   function switchTab(name) {
     for (const t of $$('#help-dialog [role="tab"]')) t.setAttribute('aria-selected', String(t.dataset.tab === name));
     for (const p of $$('#help-dialog [data-panel]')) p.hidden = p.dataset.panel !== name;
+  }
+
+  // ---------- history window ----------
+  const HISTORY_PAGE = 100;
+  let historyShown = HISTORY_PAGE;
+  let historyClearArmed = false;
+
+  async function openHistory() {
+    historyShown = HISTORY_PAGE;
+    $('#history-keep').checked = settings.keepHistory !== false;
+    disarmClear();
+    openDialog('#history-dialog');
+    await renderHistory();
+    $('#history-q').focus();
+  }
+
+  async function renderHistory() {
+    const res = await api.history.list({ query: $('#history-q').value, status: $('#history-status').value, limit: historyShown });
+    const list = $('#history-list');
+    const filtered = $('#history-q').value.trim() || $('#history-status').value !== 'all';
+    $('#history-count').textContent = !res.total ? ''
+      : filtered ? `${plural(res.matched, 'match', 'matches')} out of ${plural(res.total, 'conversion')}`
+        : `${plural(res.total, 'conversion')}, newest first`;
+    $('#history-more').hidden = res.matched <= res.entries.length;
+    $('#history-clear').disabled = !res.total;
+    if (!res.entries.length) {
+      list.replaceChildren(h('li.history-empty', {}, icon('history', 'big'),
+        h('p', { text: res.total ? 'Nothing matches your search.' : 'No conversions yet. Files you convert will be listed here, so you can see what you have already done.' })));
+      return;
+    }
+    list.replaceChildren(...res.entries.map(historyRow));
+  }
+
+  function historyRow(e) {
+    const names = e.inputs.map((x) => x.name);
+    const name = names.length > 1 ? `${names[0]} + ${plural(names.length - 1, 'more file', 'more files')}` : names[0];
+    const status = { done: ['Converted', 'ok'], failed: ['Failed', 'bad'], skipped: ['Skipped', ''] }[e.status] || [e.status, ''];
+    const sizes = e.inputs[0].size != null && e.outputSize != null ? ` · ${bytes(e.inputs.reduce((t, x) => t + (x.size || 0), 0))} → ${bytes(e.outputSize)}` : '';
+    const btn = (label, tip, run, cls = '') => h(`button.btn.small${cls}`, { type: 'button', 'data-tip': tip, onclick: run }, label);
+    const actions = [];
+    if (e.status === 'done' && e.outputExists) {
+      actions.push(btn('Open', 'Open the converted file', () => api.open(e.output)));
+      actions.push(btn('Show', 'Show the converted file in its folder', () => api.reveal(e.output)));
+    }
+    actions.push(btn('Convert again', 'Add the original back to the list with the same format', () => convertAgain(e)));
+    const remove = h('button.icon-btn.small', { type: 'button', 'aria-label': `Remove ${name} from the history`, 'data-tip': 'Remove from history (no files are deleted)' }, icon('x'));
+    remove.addEventListener('click', async () => { await api.history.remove([e.id]); renderHistory(); });
+    const sub = e.status === 'failed' ? h('span.hist-sub.err', { text: `${e.fromLabel} → ${e.toLabel} · ${e.error || 'Failed'}` })
+      : h('span.hist-sub', { text: `${e.fromLabel} → ${e.toLabel}${sizes}${e.took ? ` · took ${duration(e.took)}` : ''}${e.status === 'done' && !e.outputExists ? ' · converted file was moved or deleted' : ''}` });
+    return h(`li.hist-row.${e.status}`, {},
+      icon(e.category || 'file', `kind kind-${e.category || 'file'}`),
+      h('div.hist-main', {},
+        h('span.hist-name', { text: name, title: e.inputs.map((x) => x.path).join('\n') }),
+        sub,
+        e.output && e.status === 'done' ? h('span.hist-sub', { text: e.output, title: e.output }) : null),
+      h('span.badge', { class: `badge ${status[1]}`, text: status[0] }),
+      h('span.hist-when', { text: ago(e.time), title: new Date(e.time).toLocaleString() }),
+      h('div.hist-actions', {}, ...actions, remove));
+  }
+
+  async function convertAgain(e) {
+    const paths = e.inputs.map((x) => x.path);
+    const before = new Set(items.map((it) => it.file));
+    await addPaths(paths);
+    const targets = items.filter((it) => paths.includes(it.file) && !isBusy(it));
+    if (!targets.length) {
+      toast(`The original ${e.inputs.length > 1 ? 'files are' : 'file is'} no longer there. It may have been moved or deleted.`, { kind: 'warn', timeout: 7000 });
+      return;
+    }
+    for (const it of targets) {
+      const t = it.targets.find((x) => x.id === e.to);
+      if (t && t.available) setTarget(it, e.to);
+    }
+    if (e.inputs.length > 1) $('#combine').checked = true;
+    $('#history-dialog').close();
+    hideDone();
+    refresh();
+    const already = targets.filter((it) => before.has(it.file)).length;
+    toast(`${already === targets.length ? 'Already in the list' : 'Added to the list'} with ${e.toLabel} chosen. Press Convert when ready.`, { kind: 'success', timeout: 4000 });
+  }
+
+  function disarmClear() {
+    historyClearArmed = false;
+    $('#history-clear').textContent = 'Clear history';
+  }
+
+  async function clearHistory() {
+    if (!historyClearArmed) {
+      historyClearArmed = true;
+      $('#history-clear').textContent = 'Click again to clear';
+      setTimeout(disarmClear, 4000);
+      return;
+    }
+    disarmClear();
+    await api.history.clear();
+    for (const it of items) { it.previous = []; }
+    refresh();
+    renderHistory();
+    toast('History cleared. Your files were not touched.', { kind: 'success', timeout: 3000 });
   }
 
   // ---------- events ----------
@@ -812,6 +942,16 @@
     $('#theme-btn').addEventListener('click', cycleTheme);
     $('#help-btn').addEventListener('click', () => { switchTab('how'); openDialog('#help-dialog'); });
     $('#details-btn').addEventListener('click', () => showDetails(null));
+    $('#history-btn').addEventListener('click', openHistory);
+    let searchTimer = null;
+    $('#history-q').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { historyShown = HISTORY_PAGE; renderHistory(); }, 150); });
+    $('#history-status').addEventListener('change', () => { historyShown = HISTORY_PAGE; renderHistory(); });
+    $('#history-more').addEventListener('click', () => { historyShown += HISTORY_PAGE; renderHistory(); });
+    $('#history-clear').addEventListener('click', clearHistory);
+    $('#history-keep').addEventListener('change', async (e) => {
+      settings = await api.setSettings({ keepHistory: e.target.checked });
+      toast(e.target.checked ? 'New conversions will be added to the history.' : 'New conversions won\'t be recorded. Past ones stay until you clear them.', { timeout: 4000 });
+    });
     $('#tools-note').addEventListener('click', () => showToolsFor(null));
     $('#recheck').addEventListener('click', recheckTools);
     $('#open-log').addEventListener('click', () => api.openLog());
@@ -861,6 +1001,7 @@
           break;
         case 'pick-format': openAllPicker(); break;
         case 'details': showDetails(null); break;
+        case 'history': openHistory(); break;
         case 'help': switchTab('how'); openDialog('#help-dialog'); break;
         case 'tools': showToolsFor(null); break;
         default: break;
@@ -869,6 +1010,9 @@
     api.onTheme((t) => { settings.theme = t; applyThemeButton(t); });
     api.onAddPaths(addPaths);
     api.onJobUpdate(onJobUpdate);
+    api.onHistoryChanged(() => {
+      if ($('#history-dialog').open) renderHistory();
+    });
     // Tick ETAs once a second while converting.
     setInterval(() => {
       if (!items.some((it) => it.status === 'converting')) return;

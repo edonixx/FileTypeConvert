@@ -13,6 +13,7 @@ const DEFAULTS = {
   advancedOpen: false,
   lastTargets: {}, // input format -> last chosen output
   notify: true,
+  keepHistory: true, // remember finished conversions (History window)
   windowBounds: null,
 };
 

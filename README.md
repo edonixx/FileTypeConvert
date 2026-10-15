@@ -7,6 +7,19 @@ subtitles. Everything runs on your computer and nothing is uploaded.
 Built with Electron. Most conversions work straight after installing; a few
 need a free extra program (see [Optional programs](#optional-programs)).
 
+## Installing on Windows
+
+1. Download **File-Converter-Setup-x.y.z.exe** from the repository's
+   [Releases](../../releases) page.
+2. Double-click it. It installs in a few seconds for your Windows account only (no administrator
+   password), adds **File Converter** to the Start menu and the desktop, and opens the app.
+3. The installer isn't code-signed yet, so Windows SmartScreen may say it "protected your PC".
+   Click **More info → Run anyway**.
+
+Prefer not to install anything? Download **File-Converter-x.y.z-portable.exe** instead and just run
+it. To uninstall, use **Settings → Apps → File Converter → Uninstall**; your history and settings are
+kept in case you reinstall.
+
 ## Using it
 
 1. **Add files.** Drag files or whole folders into the window, or use **Add files** / **Add folder**.
@@ -37,6 +50,17 @@ need a free extra program (see [Optional programs](#optional-programs)).
 - Light and dark themes (follows the system by default), remembered settings (output folder, theme,
   quality, last format per file type, window size), a desktop notification when a long batch finishes,
   keyboard shortcuts, tooltips and screen-reader labels.
+- **History** (clock button, or Ctrl+H): every conversion is remembered on your computer, with
+  search, a filter for failed ones, **Open** / **Show** for the result, **Convert again**, and
+  **Clear history**. Files you've converted before are marked **Converted before** in the list, even
+  if they were renamed or moved, with a **Show** button for the earlier result. Turn it off with
+  **Keep a history** in the History window.
+- **Fast and light**: changing only the container (e.g. MOV → MP4, MKV → MP4, or the sound of an
+  MP4 → M4A) copies the streams instead of re-encoding (about 150× faster here, no quality loss);
+  H.264/H.265 use the graphics card when one works (NVIDIA, Intel, AMD, Apple), falling back to the
+  processor; several files convert at once (one per core, leaving one free, but only one video at a
+  time); conversions run at below-normal priority so the computer stays responsive; and the
+  converter process quits after 45 seconds idle to give its memory back.
 - Originals are never modified or deleted. Output is written to a scratch folder first and only moved
   into place when complete; "Replace" never replaces the source file itself.
 
@@ -50,6 +74,7 @@ need a free extra program (see [Optional programs](#optional-programs)).
 | Ctrl+. | Cancel all |
 | Ctrl+A, ↑/↓, Enter, Delete | Select files, move through the list, pick a file's format, remove from list |
 | Ctrl+Shift+L | Toggle light/dark |
+| Ctrl+H | History of past conversions (⌘Y on macOS) |
 | Ctrl+L | Details and log |
 | Ctrl+ + / Ctrl+ − | Bigger / smaller text |
 | F1 | Help and the full list of supported formats |
@@ -221,12 +246,20 @@ npm start            # run the app
 npm test             # unit tests (registry, detection, data, engine edge cases, worker)
 npm run smoke        # end-to-end: generates samples and runs every available conversion
 npm run smoke image  # ...only for one category or format
+npm run bench        # times a fixed set of conversions (bench -- --list for names)
 ```
 
 ### Building installers
 
+The **Windows installer** is built by GitHub Actions (`.github/workflows/windows.yml`) on a Windows
+machine for every pull request; download it from the run's **File-Converter-Windows** artifact. To
+publish a release, push a version tag (`git tag v0.3.0 && git push origin v0.3.0`) and the setup
+`.exe` and the portable `.exe` are attached to a GitHub Release automatically.
+
+To build locally:
+
 ```sh
-npm run dist:win     # Windows installer (NSIS) — run on Windows
+npm run dist:win     # Windows one-click installer + portable .exe — run on Windows
 npm run dist:mac     # macOS .dmg — run on a Mac
 npm run dist:linux   # Linux AppImage and .deb
 ```
@@ -250,9 +283,9 @@ src/
     run.js             runs external programs with cancel/timeout support
     worker.js          background process that runs conversions
     converters/        media, image, pdf, document, office, data, archive, ebook, subtitle, misc
-  main/                Electron main process: window, menus, settings, log, job runner
+  main/                Electron main process: window, menus, settings, log, job runner, history
 renderer/              the interface (plain HTML/CSS/JS, no build step)
-scripts/               smoke test and README table generator
+scripts/               smoke test, benchmark and README table generator
 tests/                 unit tests (node --test)
 ```
 

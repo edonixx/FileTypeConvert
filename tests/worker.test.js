@@ -44,3 +44,53 @@ test('runs jobs in the background and reports progress and results', async () =>
   assert.ok(updates.some((u) => u.id === 'a' && u.state === 'queued'));
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// A pretend worker that finishes each job when told to.
+function fakeWorkers() {
+  const started = [];
+  let killed = 0;
+  let worker = null;
+  const fork = () => {
+    const handlers = {};
+    worker = {
+      on: (ev, fn) => { handlers[ev] = fn; },
+      postMessage: (m) => { if (m.type === 'run') started.push(m.job.id); },
+      kill: () => { killed++; },
+      finish: (id) => handlers.message({ type: 'done', id, result: { status: 'done', output: `/out/${id}`, notes: [] } }),
+    };
+    return worker;
+  };
+  return { fork, started, worker: () => worker, killed: () => killed };
+}
+
+test('runs light jobs side by side but only one video at a time', () => {
+  const w = fakeWorkers();
+  const runner = new JobRunner({ getTools: () => ({}), host: async () => null, log: () => {}, fork: w.fork, maxParallel: 3, idleMs: -1 });
+  runner.add([
+    { id: 'v1', input: '/a.mov', to: 'mp4' },
+    { id: 'v2', input: '/b.mov', to: 'mp4' },
+    { id: 'i1', input: '/a.jpg', to: 'webp' },
+    { id: 'i2', input: '/b.jpg', to: 'webp' },
+    { id: 'i3', input: '/c.jpg', to: 'webp' },
+  ]);
+  assert.deepEqual(w.started, ['v1', 'i1', 'i2']);
+  w.worker().finish('v1');
+  assert.deepEqual(w.started, ['v1', 'i1', 'i2', 'v2']);
+  w.worker().finish('i1');
+  assert.deepEqual(w.started, ['v1', 'i1', 'i2', 'v2', 'i3']);
+  runner.dispose();
+});
+
+test('stops the worker after being idle and starts a new one when needed', async () => {
+  const w = fakeWorkers();
+  const runner = new JobRunner({ getTools: () => ({}), host: async () => null, log: () => {}, fork: w.fork, idleMs: 20 });
+  runner.add([{ id: 'a', input: '/a.csv', to: 'json' }]);
+  const first = w.worker();
+  first.finish('a');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(w.killed(), 1);
+  runner.add([{ id: 'b', input: '/b.csv', to: 'json' }]);
+  assert.notEqual(w.worker(), first);
+  assert.deepEqual(w.started, ['a', 'b']);
+  runner.dispose();
+});

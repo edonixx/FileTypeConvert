@@ -152,3 +152,28 @@ test('cancelling stops the conversion and leaves no output', { skip: !require('f
   await assert.rejects(p, (e) => e.name === 'CancelledError');
   assert.deepEqual(fs.readdirSync(f('cancel')), []);
 });
+
+test('a change of container copies the video instead of re-encoding it', async () => {
+  const { execFileSync } = require('child_process');
+  execFileSync(tools.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=320x240:rate=10', '-f', 'lavfi', '-i', 'sine=duration=1',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', f('clip.mov')]);
+  const copied = await run({ input: f('clip.mov'), to: 'mkv' });
+  assert.match(copied.notes.join(' '), /copied as it was/);
+  const sound = await run({ input: f('clip.mov'), to: 'm4a' });
+  assert.match(sound.notes.join(' '), /Sound copied/);
+  // Asking for something smaller, a resize or the same format re-encodes.
+  for (const job of [{ to: 'mkv', options: { preset: 'small' } }, { to: 'mkv', options: { resolution: '120' } }, { to: 'mov' }, { to: 'mkv', options: { fastCopy: false } }]) {
+    const r = await run({ input: f('clip.mov'), conflict: 'rename', ...job });
+    assert.ok(!r.notes.some((n) => /copied/.test(n)), JSON.stringify(job));
+  }
+});
+
+test('hardware encoders are only used when they actually work', async () => {
+  const media = require('../src/engine/converters/media');
+  const ctx = { tools };
+  // No graphics card in the test environment: nothing usable is found.
+  assert.equal(await media.hardwareEncoder(ctx, 'h264', 'linux'), null);
+  assert.equal(await media.hardwareEncoder(ctx, 'vp9', 'win32'), null);
+  assert.deepEqual(media.hardwareArgs('h264_nvenc', 'h264', 23).slice(0, 2), ['-c:v', 'h264_nvenc']);
+  assert.ok(media.hardwareArgs('hevc_qsv', 'h265', 23).includes('nv12'));
+});

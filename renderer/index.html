@@ -17,6 +17,7 @@
     </div>
     <div class="topbar-actions">
       <button id="theme-btn" class="icon-btn" type="button" data-tip="Theme: match system (Ctrl+Shift+L)"><span class="ico" data-icon="theme-system"></span><span class="sr-only">Change theme</span></button>
+      <button id="history-btn" class="icon-btn" type="button" data-tip="History of past conversions (Ctrl+H)"><span class="ico" data-icon="history"></span><span class="sr-only">History</span></button>
       <button id="details-btn" class="icon-btn" type="button" data-tip="Details and log (Ctrl+L)"><span class="ico" data-icon="log"></span><span class="sr-only">Details and log</span></button>
       <button id="help-btn" class="icon-btn" type="button" data-tip="Help and supported formats (F1)"><span class="ico" data-icon="help"></span><span class="sr-only">Help</span></button>
     </div>
@@ -175,6 +176,7 @@
           <li><em>Quality</em> controls the size/quality trade-off. <em>Advanced options</em> lets you set exact values (image size, audio bitrate, video resolution, PDF resolution and more).</li>
           <li><em>Combine into one file</em> appears when several files are going to PDF or an archive: it merges them into one, in list order. Use it to merge PDFs or turn photos into a single PDF.</li>
           <li>If something fails, click <em>Why?</em> next to the file for an explanation, or open <em>Details</em> for the technical log.</li>
+          <li><em>History</em> (the clock button) lists everything you've converted, so you can open a result again, convert a file again, or see that you already did. Files converted before are marked <em>Converted before</em> in the list.</li>
         </ul>
       </section>
       <section data-panel="formats" hidden>
@@ -192,6 +194,36 @@
         <p class="muted">Built with Electron, FFmpeg, sharp/libvips, MuPDF, pdf-lib, ExcelJS, 7-Zip and others. Optional: Pandoc, LibreOffice and Calibre.</p>
         <p class="muted" id="about-log"></p>
       </section>
+    </div>
+  </dialog>
+
+  <dialog id="history-dialog" class="dialog wide" aria-labelledby="history-title">
+    <div class="dialog-head">
+      <h2 id="history-title">History</h2>
+      <button class="icon-btn" data-close type="button"><span class="ico" data-icon="x"></span><span class="sr-only">Close</span></button>
+    </div>
+    <div class="history-tools">
+      <div class="picker-search history-search">
+        <span class="ico" data-icon="search" aria-hidden="true"></span>
+        <input id="history-q" type="search" placeholder="Search by file name, folder or format" autocomplete="off" spellcheck="false" aria-label="Search history">
+      </div>
+      <select id="history-status" class="select" aria-label="Show">
+        <option value="all">All</option>
+        <option value="done">Converted</option>
+        <option value="failed">Failed</option>
+        <option value="skipped">Skipped</option>
+      </select>
+    </div>
+    <div class="dialog-body history-body">
+      <p id="history-count" class="muted" aria-live="polite"></p>
+      <ul id="history-list" class="history-list"></ul>
+      <button id="history-more" class="btn small" type="button" hidden>Show more</button>
+    </div>
+    <div class="dialog-foot history-foot">
+      <label class="check" data-tip="Your history stays on this computer. Turn this off to stop recording new conversions."><input type="checkbox" id="history-keep"> Keep a history</label>
+      <span class="spacer"></span>
+      <button id="history-clear" class="btn danger-ghost" type="button">Clear history</button>
+      <button class="btn primary" data-close type="button">Close</button>
     </div>
   </dialog>
 

@@ -6,21 +6,21 @@ const PRESETS = {
     label: 'Smaller file',
     values: {
       imageQuality: 70, maxDimension: '1920', audioBitrate: '128k', crf: 28, resolution: '1080',
-      speed: 'fast', gifFps: 10, gifWidth: 360, renderDpi: 100, compression: 'max',
+      speed: 'fast', gifFps: 10, gifWidth: 360, renderDpi: 100, compression: 'max', hwEncode: 'off',
     },
   },
   balanced: {
     label: 'Balanced',
     values: {
       imageQuality: 85, maxDimension: 'original', audioBitrate: '192k', crf: 23, resolution: 'original',
-      speed: 'medium', gifFps: 12, gifWidth: 480, renderDpi: 150, compression: 'normal',
+      speed: 'fast', gifFps: 12, gifWidth: 480, renderDpi: 150, compression: 'normal', hwEncode: 'auto',
     },
   },
   best: {
     label: 'Best quality',
     values: {
       imageQuality: 95, maxDimension: 'original', audioBitrate: '320k', crf: 18, resolution: 'original',
-      speed: 'slow', gifFps: 15, gifWidth: 640, renderDpi: 300, compression: 'normal',
+      speed: 'slow', gifFps: 15, gifWidth: 640, renderDpi: 300, compression: 'normal', hwEncode: 'off',
     },
   },
 };
@@ -68,6 +68,11 @@ const FIELDS = [
     choices: sel([['original', 'Keep original'], ['60', '60 fps'], ['30', '30 fps'], ['25', '25 fps'], ['24', '24 fps'], ['15', '15 fps']]) },
   { key: 'speed', group: 'video', label: 'Encoding speed', type: 'select',
     choices: sel([['veryfast', 'Fastest (bigger file)'], ['fast', 'Fast'], ['medium', 'Normal'], ['slow', 'Slow (smaller file)']]) },
+  { key: 'fastCopy', group: 'video', label: 'Copy video and sound as-is when possible', type: 'checkbox', default: true,
+    tip: 'When only the file type changes (e.g. MOV to MP4), copy the streams instead of re-encoding: much faster, no quality loss. Not used with "Smaller file".' },
+  { key: 'hwEncode', group: 'video', label: 'Use the graphics card', type: 'select',
+    choices: sel([['auto', 'When available (faster)'], ['off', 'Never (processor only)']]),
+    tip: 'H.264/H.265 encoding on the graphics card is several times faster and leaves the processor free, at a slightly bigger file. Falls back to the processor automatically.' },
   { key: 'gifFps', group: 'video', label: 'GIF frame rate', type: 'range', min: 5, max: 30, step: 1 },
   { key: 'gifWidth', group: 'video', label: 'GIF width (px)', type: 'select',
     choices: sel([[240, '240'], [360, '360'], [480, '480'], [640, '640'], [800, '800'], [0, 'Keep original']]) },

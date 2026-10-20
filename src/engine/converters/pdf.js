@@ -32,13 +32,13 @@ async function open(file) {
 // Every page as an image. One page -> one file; several pages -> a folder.
 async function toImages(ctx, input = ctx.input) {
   const { m, doc } = await open(input);
-  const sharp = require('sharp');
+  const image = require('./image');
+  const sharp = image.sharp();
   const pages = doc.countPages();
   if (!pages) throw new ConvertError('This PDF has no pages.');
   const ext = ctx.to;
   const dir = pages > 1 ? ctx.folder(`${ctx.name} pages`) : null;
   const digits = String(pages).length < 3 ? 3 : String(pages).length;
-  const q = Math.round(Number(ctx.options.imageQuality) || 85);
   for (let i = 0; i < pages; i++) {
     ctx.checkCancelled();
     const page = doc.loadPage(i);
@@ -49,16 +49,18 @@ async function toImages(ctx, input = ctx.input) {
     if (px > 80e6) scale *= Math.sqrt(80e6 / px);
     const alpha = ext === 'png' || ext === 'webp';
     const pix = page.toPixmap(m.Matrix.scale(scale, scale), m.ColorSpace.DeviceRGB, alpha, true);
-    const png = Buffer.from(pix.asPNG());
+    // Hand the raw pixels straight to sharp rather than PNG-encoding them
+    // in MuPDF only to decode them again.
+    const width = pix.getWidth();
+    const height = pix.getHeight();
+    const channels = pix.getNumberOfComponents(); // includes alpha
+    const raw = pix.getStride() === width * channels
+      ? sharp(Buffer.from(pix.getPixels()), { raw: { width, height, channels } })
+      : sharp(Buffer.from(pix.asPNG()));
     pix.destroy();
     page.destroy();
     const out = dir ? path.join(dir, `${ctx.name} - page ${String(i + 1).padStart(digits, '0')}.${ext}`) : ctx.output;
-    let img = sharp(png);
-    if (ext === 'jpg') img = img.flatten({ background: '#ffffff' }).jpeg({ quality: q, mozjpeg: true });
-    else if (ext === 'webp') img = img.webp({ quality: q });
-    else if (ext === 'tiff') img = img.tiff({ compression: 'lzw' });
-    else img = img.png();
-    await img.toFile(out);
+    await image.encode(raw, ext, { ...ctx.options, background: '#ffffff' }, out);
     ctx.progress((i + 1) / pages);
     await tick(); // let cancel requests through between pages
   }

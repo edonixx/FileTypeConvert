@@ -1,7 +1,7 @@
 {
   "name": "file-converter",
   "productName": "File Converter",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Desktop app that converts images, audio, video, documents, PDFs, spreadsheets, ebooks, archives and subtitles",
   "main": "src/main/main.js",
   "scripts": {
@@ -11,7 +11,8 @@
     "dist": "electron-builder",
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
-    "dist:linux": "electron-builder --linux"
+    "dist:linux": "electron-builder --linux",
+    "bench": "node scripts/bench.js"
   },
   "author": "Oj",
   "license": "MIT",
@@ -71,7 +72,18 @@
     },
     "win": {
       "target": [
-        "nsis"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "icon": "build/icon.png",
       "files": [
@@ -79,8 +91,17 @@
       ]
     },
     "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "File Converter",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "File-Converter-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "File-Converter-${version}-portable.${ext}"
     },
     "linux": {
       "target": [
@@ -93,7 +114,8 @@
       "files": [
         "!node_modules/7zip-bin/{mac,win}/**"
       ]
-    }
+    },
+    "publish": null
   },
   "overrides": {
     "uuid": "^11.1.1"

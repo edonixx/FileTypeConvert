@@ -7,12 +7,18 @@
 //   out: {type:'progress', id, progress}  {type:'note', id, note}
 //        {type:'done', id, result}  {type:'failed', id, error, cancelled}
 //        {type:'log', line}  {type:'host', reqId, op, args}
+const os = require('os');
 const { convert } = require('./index');
 const { friendly } = require('./errors');
 
 const port = process.parentPort; // set when running under Electron
 const send = (msg) => (port ? port.postMessage(msg) : process.send(msg));
 const onMessage = (fn) => (port ? port.on('message', (e) => fn(e.data)) : process.on('message', fn));
+
+// Below-normal priority, inherited by FFmpeg and the other helpers, so a
+// big conversion never makes the rest of the computer sluggish. It still
+// gets the whole processor when nothing else wants it.
+try { os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
 
 let tools = {};
 const running = new Map(); // job id -> AbortController

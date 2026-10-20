@@ -1,11 +1,28 @@
 // Runs conversion jobs in a background worker process, a few at a time,
 // and reports their progress. If the worker dies, it's restarted and the
-// jobs that were running are marked as failed.
+// jobs that were running are marked as failed. When there's nothing to do
+// for a while the worker is shut down to give its memory back.
+const os = require('os');
 const path = require('path');
 const { EventEmitter } = require('events');
+const { target, extOf, formatFromExt, FORMATS } = require('../engine/formats');
 
 const WORKER = path.join(__dirname, '..', 'engine', 'worker.js');
-const MAX_PARALLEL = 2;
+const CPUS = os.availableParallelism ? os.availableParallelism() : os.cpus().length;
+// One job per core, leaving a core free so the computer stays responsive.
+const MAX_PARALLEL = Math.max(1, Math.min(4, CPUS - 1));
+const IDLE_MS = 45000;
+
+// Video encoders (and LibreOffice) already use every core and a lot of
+// memory, so only one of those runs at a time; light jobs fill the rest.
+function isHeavy(job) {
+  const to = target(job.to);
+  const fromId = formatFromExt(extOf(job.input || (job.inputs || [])[0] || ''));
+  const from = fromId ? FORMATS[fromId] : null;
+  return Boolean((to && (to.category === 'video' || to.id === 'frames'))
+    || (from && from.category === 'video')
+    || (from && to && to.id === 'pdf' && (['document', 'presentation'].includes(from.category) || ['xlsx', 'xls', 'ods', 'csv'].includes(from.id))));
+}
 
 class JobRunner extends EventEmitter {
   /**
@@ -14,8 +31,10 @@ class JobRunner extends EventEmitter {
    * @param {(op: string, args: object) => Promise<any>} o.host main-process helpers
    * @param {(...a: any[]) => void} o.log
    * @param {(file: string) => any} [o.fork] process factory (tests)
+   * @param {number} [o.maxParallel]
+   * @param {number} [o.idleMs] shut the worker down after this long idle
    */
-  constructor({ getTools, host, log, fork }) {
+  constructor({ getTools, host, log, fork, maxParallel = MAX_PARALLEL, idleMs = IDLE_MS }) {
     super();
     this.getTools = getTools;
     this.host = host;
@@ -23,10 +42,14 @@ class JobRunner extends EventEmitter {
     this.fork = fork || ((file) => require('electron').utilityProcess.fork(file, [], { serviceName: 'Converter', stdio: 'pipe' }));
     this.worker = null;
     this.pending = [];
-    this.running = new Set();
+    this.running = new Map(); // id -> job
+    this.maxParallel = maxParallel;
+    this.idleMs = idleMs;
+    this.idleTimer = null;
   }
 
   ensureWorker() {
+    clearTimeout(this.idleTimer);
     if (this.worker) return this.worker;
     const w = this.fork(WORKER);
     this.worker = w;
@@ -35,7 +58,7 @@ class JobRunner extends EventEmitter {
       if (this.worker !== w) return;
       this.worker = null;
       this.log(`converter process exited (${code})`);
-      for (const id of this.running) {
+      for (const id of this.running.keys()) {
         this.emit('update', {
           id,
           state: 'failed',
@@ -65,14 +88,33 @@ class JobRunner extends EventEmitter {
   }
 
   pump() {
-    while (this.running.size < MAX_PARALLEL && this.pending.length) {
-      const job = this.pending.shift();
-      this.running.add(job.id);
+    let heavy = [...this.running.values()].filter(isHeavy).length;
+    for (let i = 0; i < this.pending.length && this.running.size < this.maxParallel;) {
+      const job = this.pending[i];
+      if (isHeavy(job)) {
+        if (heavy) { i++; continue; } // wait for the other big job; light ones may go first
+        heavy++;
+      }
+      this.pending.splice(i, 1);
+      this.running.set(job.id, job);
       this.log(`start ${job.id}: ${(job.inputs || [job.input]).join(', ')} -> ${job.to}`);
       this.emit('update', { id: job.id, state: 'converting', progress: 0 });
       this.ensureWorker().postMessage({ type: 'run', job });
     }
-    if (!this.running.size && !this.pending.length) this.emit('idle');
+    if (!this.running.size && !this.pending.length) {
+      clearTimeout(this.idleTimer);
+      if (this.worker && this.idleMs >= 0) this.idleTimer = setTimeout(() => this.release(), this.idleMs);
+      this.emit('idle');
+    }
+  }
+
+  // Stops an idle worker; the next job starts a fresh one.
+  release() {
+    if (!this.worker || this.busy) return;
+    const w = this.worker;
+    this.worker = null;
+    this.log('converter process stopped while idle');
+    w.kill();
   }
 
   cancel(ids) {
@@ -85,7 +127,7 @@ class JobRunner extends EventEmitter {
       }
       return true;
     });
-    for (const id of this.running) {
+    for (const id of this.running.keys()) {
       if ((all || set.has(id)) && this.worker) this.worker.postMessage({ type: 'cancel', id });
     }
     this.pump();
@@ -126,13 +168,14 @@ class JobRunner extends EventEmitter {
   }
 
   dispose() {
+    clearTimeout(this.idleTimer);
     if (this.worker) {
       const w = this.worker;
       this.worker = null;
-      for (const id of this.running) w.postMessage({ type: 'cancel', id });
+      for (const id of this.running.keys()) w.postMessage({ type: 'cancel', id });
       setTimeout(() => w.kill(), 500);
     }
   }
 }
 
-module.exports = { JobRunner, WORKER };
+module.exports = { JobRunner, WORKER, MAX_PARALLEL, isHeavy };

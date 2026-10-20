@@ -26,6 +26,13 @@ contextBridge.exposeInMainWorld('api', {
   openLog: () => ipcRenderer.invoke('log:open'),
   setProgress: (f) => ipcRenderer.invoke('app:progress', f),
   notify: (n) => ipcRenderer.invoke('app:notify', n),
+  history: {
+    list: (q) => ipcRenderer.invoke('history:list', q),
+    matches: (paths) => ipcRenderer.invoke('history:matches', paths),
+    remove: (ids) => ipcRenderer.invoke('history:remove', ids),
+    clear: () => ipcRenderer.invoke('history:clear'),
+  },
+  onHistoryChanged: on('history:changed'),
   onJobUpdate: on('job:update'),
   onMenu: on('menu'),
   onTheme: on('theme'),

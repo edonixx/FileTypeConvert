@@ -57,6 +57,19 @@ window.U = (() => {
 
   const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
+  // "just now", "5 min ago", "yesterday 14:05", "3 Oct 2026"
+  function ago(time, now = Date.now()) {
+    const d = new Date(time);
+    const s = Math.round((now - time) / 1000);
+    const clock = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    if (s < 60) return 'just now';
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    const today = new Date(now).setHours(0, 0, 0, 0);
+    if (time >= today) return `today ${clock}`;
+    if (time >= today - 86400000) return `yesterday ${clock}`;
+    return d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
   // Toast messages at the bottom of the window.
   function toast(message, { kind = 'info', timeout = 5000, action } = {}) {
     const box = $('#toasts');
@@ -125,5 +138,5 @@ window.U = (() => {
     setTimeout(() => { el.textContent = text; }, 50);
   }
 
-  return { $, $$, h, icon, fillIcons, bytes, duration, plural, toast, initTooltips, announce };
+  return { $, $$, h, icon, fillIcons, bytes, duration, plural, ago, toast, initTooltips, announce };
 })();

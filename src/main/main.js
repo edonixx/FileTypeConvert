@@ -6,10 +6,12 @@ const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, Notificat
 const { Settings } = require('./settings');
 const { Logger } = require('./logger');
 const { JobRunner } = require('./jobs');
+const { History } = require('./history');
 const { describe } = require('./files');
 const { printToPdf } = require('./printpdf');
 const { detectTools, TOOL_INFO } = require('../engine/tools');
-const { CATEGORIES, FORMATS } = require('../engine/formats');
+const { CATEGORIES, FORMATS, target } = require('../engine/formats');
+const { detect } = require('../engine/detect');
 const { targetsFor, TABLE } = require('../engine/registry');
 const { FIELDS, PRESETS, GROUP_LABELS, defaults } = require('../engine/options');
 
@@ -20,6 +22,8 @@ let settings;
 let logger;
 let tools = {};
 let runner;
+let history;
+const jobInfo = new Map(); // job id -> { inputs, to, startedAt } for the history
 
 const toolsForEngine = () => ({ ...tools, electron: true });
 
@@ -105,6 +109,7 @@ function createWindow() {
       runner.cancel();
     }
     settings.save();
+    history.save();
   });
   win.on('closed', () => { win = null; });
 }
@@ -156,6 +161,7 @@ function buildMenu() {
         },
         { label: 'Toggle Light/Dark', accelerator: 'CmdOrCtrl+Shift+L', click: () => setTheme(nativeTheme.shouldUseDarkColors ? 'light' : 'dark') },
         { type: 'separator' },
+        { label: 'History…', accelerator: isMac ? 'Cmd+Y' : 'Ctrl+H', click: cmd('history') },
         { label: 'Details and Log', accelerator: 'CmdOrCtrl+L', click: cmd('details') },
         { type: 'separator' },
         { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'resetZoom' },
@@ -226,6 +232,7 @@ function registerIpc() {
   ipcMain.handle('tools:recheck', async () => ({ tools: await refreshTools(), formats: formatSummary() }));
 
   ipcMain.handle('jobs:start', (_e, jobs) => {
+    for (const j of jobs) jobInfo.set(String(j.id), { inputs: j.inputs && j.inputs.length ? j.inputs : [j.input], to: j.to, startedAt: null });
     runner.add(jobs.map((j) => ({
       id: String(j.id),
       input: j.input,
@@ -238,6 +245,14 @@ function registerIpc() {
     })));
   });
   ipcMain.handle('jobs:cancel', (_e, ids) => runner.cancel(ids ? ids.map(String) : undefined));
+
+  const strings = (a) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x) : []);
+  ipcMain.handle('history:list', (_e, q) => history.list(q && typeof q === 'object' ? {
+    query: String(q.query || ''), status: String(q.status || 'all'), offset: Number(q.offset) || 0, limit: Math.min(500, Number(q.limit) || 100),
+  } : {}));
+  ipcMain.handle('history:matches', (_e, paths) => (settings.get('keepHistory') ? history.matches(strings(paths)) : {}));
+  ipcMain.handle('history:remove', (_e, ids) => { history.remove(strings(ids)); });
+  ipcMain.handle('history:clear', () => { history.clear(); });
 
   ipcMain.handle('shell:reveal', (_e, p) => { if (fs.existsSync(p)) shell.showItemInFolder(p); });
   ipcMain.handle('shell:open', (_e, p) => (fs.existsSync(p) ? shell.openPath(p) : 'missing'));
@@ -256,6 +271,33 @@ function registerIpc() {
     n.show();
     if (win && process.platform !== 'darwin') win.flashFrame(true);
   });
+}
+
+// Adds finished jobs to the conversion history (cancelled ones aren't kept).
+function recordHistory(u) {
+  const info = jobInfo.get(u.id);
+  if (!info || !u.state) return;
+  if (u.state === 'converting') { if (!info.startedAt) info.startedAt = Date.now(); return; }
+  if (!['done', 'skipped', 'failed', 'cancelled'].includes(u.state)) return;
+  jobInfo.delete(u.id);
+  if (u.state === 'cancelled' || !settings.get('keepHistory')) return;
+  let from = null;
+  try { from = info.inputs.length === 1 ? detect(info.inputs[0]).format : null; } catch {}
+  const t = target(info.to);
+  history.add({
+    inputs: info.inputs,
+    from,
+    fromLabel: info.inputs.length > 1 ? `${info.inputs.length} files` : from ? FORMATS[from].label : 'File',
+    category: from ? FORMATS[from].category : null,
+    to: info.to,
+    toLabel: t ? t.label.replace(' (re-encode)', '') : info.to,
+    status: u.state,
+    output: u.output,
+    error: u.error ? u.error.message : null,
+    notes: u.notes,
+    startedAt: info.startedAt,
+    finishedAt: Date.now(),
+  }).then(() => send('history:changed'), (e) => logger.log(`history: ${e.message}`));
 }
 
 // Files passed on the command line (e.g. "Open with File Converter"),
@@ -294,7 +336,11 @@ if (!app.requestSingleInstanceLock()) {
         throw new Error(`Unknown host operation ${op}`);
       },
     });
-    runner.on('update', (u) => send('job:update', u));
+    history = new History(dataDir);
+    runner.on('update', (u) => {
+      send('job:update', u);
+      recordHistory(u);
+    });
     registerIpc();
     buildMenu();
     createWindow();
@@ -311,6 +357,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => {
     if (runner) runner.dispose();
+    if (history) history.save();
     if (process.platform !== 'darwin') app.quit();
   });
 }

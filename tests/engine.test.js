@@ -177,3 +177,37 @@ test('hardware encoders are only used when they actually work', async () => {
   assert.deepEqual(media.hardwareArgs('h264_nvenc', 'h264', 23).slice(0, 2), ['-c:v', 'h264_nvenc']);
   assert.ok(media.hardwareArgs('hevc_qsv', 'h265', 23).includes('nv12'));
 });
+
+test('videos with many tracks are still seen as videos', async () => {
+  // 40 titled subtitle tracks push FFmpeg's file report well past 8 KB.
+  const { execFileSync } = require('child_process');
+  const subs = [];
+  for (let i = 0; i < 40; i++) {
+    fs.writeFileSync(f(`s${i}.srt`), '1\n00:00:00,000 --> 00:00:01,000\nhi\n');
+    subs.push('-i', f(`s${i}.srt`));
+  }
+  const maps = subs.flatMap((_, i) => (i % 2 ? [] : ['-map', String(i / 2 + 1), `-metadata:s:s:${i / 2}`, `title=Subtitle track ${i / 2} with a long descriptive name`]));
+  execFileSync(tools.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=320x240:rate=10',
+    ...subs, '-map', '0', ...maps, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:s', 'srt', f('tracks.mkv')]);
+  const media = require('../src/engine/converters/media');
+  const info = await media.probe({ input: f('tracks.mkv'), tools, run: require('../src/engine/run').run, log() {} });
+  assert.equal(info.hasVideo, true);
+  assert.equal(info.width, 320);
+  assert.ok(info.duration > 0.5);
+  const r = await run({ input: f('tracks.mkv'), to: 'mp4' });
+  assert.equal(r.status, 'done');
+});
+
+test('a video FFmpeg cannot open is not reported as "no video"', async () => {
+  const media = require('../src/engine/converters/media');
+  const fake = (detail) => ({
+    input: 'x.mp4',
+    tools: { ffmpeg: 'ffmpeg' },
+    log() {},
+    run: async () => { throw Object.assign(new Error('ffmpeg failed (exit 1)'), { detail }); },
+  });
+  await assert.rejects(media.probe(fake('[in#0 @ 0] Error opening input: Permission denied\nError opening input file x.mp4.')),
+    (e) => e instanceof ConvertError && /allowed/.test(e.message));
+  await assert.rejects(media.probe(fake('Error opening input file x.mp4.\nError opening input files: Invalid argument')),
+    (e) => e instanceof ConvertError && /couldn't read/.test(e.message) && /Invalid argument/.test(e.detail));
+});

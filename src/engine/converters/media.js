@@ -1,41 +1,65 @@
 // Video and audio conversions with FFmpeg.
 const fs = require('fs');
 const path = require('path');
-const { ConvertError } = require('../errors');
+const { ConvertError, friendly } = require('../errors');
 const { PRESETS } = require('../options');
 const { run } = require('../run');
 
 // Reads duration, size and stream info from `ffmpeg -i` output. ffmpeg exits
 // with an error when given no output file, so the failure is expected.
+// The whole report is kept: files with many tracks or a lot of metadata
+// print well over the few KB that error messages keep.
 async function probe(ctx, input = ctx.input) {
   let text = '';
+  let failure = null;
   try {
-    await runFfmpeg(ctx, ['-hide_banner', '-nostdin', '-i', input]);
+    await runFfmpeg(ctx, ['-hide_banner', '-nostdin', '-i', input], {
+      onStderr(s) { if (text.length < 4e6) text += s; },
+    });
   } catch (e) {
-    if (e.name === 'CancelledError' || e.crashed) throw e;
-    text = e.detail || '';
+    if (e.name === 'CancelledError' || e.crashed || e instanceof ConvertError) throw e;
+    failure = e;
+    if (!text) text = e.detail || '';
   }
+  // If the bundled FFmpeg crashed and the system one was tried, only the
+  // last report counts.
+  const at = text.lastIndexOf('Input #0');
+  const report = at >= 0 ? text.slice(at) : '';
   const info = { duration: 0, width: 0, height: 0, hasVideo: false, hasAudio: false, videoCodec: '', audioCodec: '', raw: text };
-  const d = text.match(/Duration: (\d+):(\d+):([\d.]+)/);
+  if (!report) {
+    // FFmpeg couldn't open the file at all: say why, rather than "no video".
+    if (/Invalid data found|could not find codec parameters|moov atom not found/i.test(text)) {
+      const err = new Error('Invalid data found when processing input');
+      err.detail = text;
+      throw err;
+    }
+    const why = friendly(Object.assign(new Error((failure && failure.message) || 'FFmpeg gave no report'), { detail: text }));
+    if (why.message.startsWith('Something went wrong')) {
+      throw new ConvertError("The app couldn't read this file.",
+        "Make sure it has finished downloading or copying and isn't open in another program, then try again.", text);
+    }
+    throw new ConvertError(why.message, why.hint, why.detail);
+  }
+  const lines = report.split(/\r?\n/);
+  const d = report.match(/Duration: (\d+):(\d+):([\d.]+)/);
   if (d) info.duration = Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]);
   // Skip cover-art "video" streams (attached pictures) in audio files.
-  const video = text.split('\n').find((l) => /Stream #.*Video:/.test(l) && !/attached pic/.test(l));
-  if (video) {
+  const vi = lines.findIndex((l) => /Stream #.*Video:/.test(l) && !/attached pic/.test(l));
+  if (vi >= 0) {
+    const video = lines[vi];
     info.hasVideo = true;
     info.videoCodec = (video.match(/Video: (\w+)/) || [])[1] || '';
     const m = video.match(/, (\d{2,5})x(\d{2,5})/);
     if (m) { info.width = Number(m[1]); info.height = Number(m[2]); }
-    // Phone videos are often stored landscape with a rotation flag.
-    if (/rotation of -?90|displaymatrix: rotation of -?90/.test(text)) [info.width, info.height] = [info.height, info.width];
+    // Phone videos are often stored landscape with a rotation flag. Only
+    // this stream's own metadata counts.
+    const next = lines.findIndex((l, i) => i > vi && /Stream #/.test(l));
+    const block = lines.slice(vi, next < 0 ? undefined : next).join('\n');
+    if (/rotation of -?90|rotate\s*:\s*-?(90|270)\b/.test(block)) [info.width, info.height] = [info.height, info.width];
   }
-  const audioLine = text.split('\n').find((l) => /Stream #.*Audio:/.test(l));
+  const audioLine = lines.find((l) => /Stream #.*Audio:/.test(l));
   info.hasAudio = Boolean(audioLine);
   if (audioLine) info.audioCodec = (audioLine.match(/Audio: (\w+)/) || [])[1] || '';
-  if (/Invalid data found|could not find codec parameters|moov atom not found/i.test(text) && !info.hasVideo && !info.hasAudio) {
-    const err = new Error('Invalid data found when processing input');
-    err.detail = text;
-    throw err;
-  }
   return info;
 }
 
@@ -207,7 +231,7 @@ async function video(ctx) {
   const o = ctx.options;
   const info = await probe(ctx);
   if (!info.hasVideo) {
-    throw new ConvertError("This file doesn't contain any video.", 'Pick an audio format instead, such as MP3.');
+    throw new ConvertError("This file doesn't contain any video.", 'Pick an audio format instead, such as MP3.', info.raw);
   }
   const allowed = CONTAINER_CODECS[ctx.to];
   const codec = allowed.includes(o.videoCodec) ? o.videoCodec : allowed[0];
@@ -287,7 +311,7 @@ async function audio(ctx) {
   const o = ctx.options;
   const info = await probe(ctx);
   if (!info.hasAudio) {
-    throw new ConvertError("This file doesn't have any sound.", 'Only files with an audio track can be converted to an audio format.');
+    throw new ConvertError("This file doesn't have any sound.", 'Only files with an audio track can be converted to an audio format.', info.raw);
   }
   const head = ['-i', ctx.input, '-map', '0:a:0', '-vn', '-sn', '-dn', '-map_metadata', '0'];
   const keepRate = !o.sampleRate || o.sampleRate === 'original';
@@ -317,7 +341,7 @@ async function audio(ctx) {
 async function gif(ctx) {
   const o = ctx.options;
   const info = await probe(ctx);
-  if (!info.hasVideo) throw new ConvertError("This file doesn't contain any video.");
+  if (!info.hasVideo) throw new ConvertError("This file doesn't contain any video.", '', info.raw);
   const width = Number(o.gifWidth) || 0;
   const scale = width ? `scale='min(${width},iw)':-2:flags=lanczos,` : '';
   // Two-pass palette in one filter graph: much better colours than the default.
@@ -327,7 +351,7 @@ async function gif(ctx) {
 
 async function frames(ctx) {
   const info = await probe(ctx);
-  if (!info.hasVideo) throw new ConvertError("This file doesn't contain any video.");
+  if (!info.hasVideo) throw new ConvertError("This file doesn't contain any video.", '', info.raw);
   const dir = ctx.folder(`${ctx.name} frames`);
   const every = ctx.options.framesEvery;
   const args = ['-i', ctx.input];

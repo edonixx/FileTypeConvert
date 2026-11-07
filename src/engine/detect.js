@@ -2,6 +2,7 @@
 // by its extension when the content doesn't settle it.
 const fs = require('fs');
 const { FORMATS, extOf, formatFromExt } = require('./formats');
+const { run } = require('./run');
 
 const HEAD_BYTES = 8192;
 
@@ -22,6 +23,37 @@ function ftypFormat(buf, ext) {
   const byExt = formatFromExt(ext);
   if (byExt && ['m4a', 'mov', 'mp4', '3gp'].includes(byExt)) return byExt;
   return 'mp4';
+}
+
+// MP4/MOV files don't always start with "ftyp": recorders that write while
+// capturing (NVIDIA ShadowPlay .dvr clips, some cameras and screen
+// recorders) can put a "free", "mdat", "moov" or fragment box first. Walk
+// the top-level boxes in the head and look for one we know.
+const ISO_BOXES = new Set(['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide', 'moof', 'styp', 'sidx', 'pnot', 'uuid', 'meta']);
+
+function isoBoxFormat(buf, ext) {
+  let at = 0;
+  let seen = 0;
+  let quicktime = false;
+  while (at + 8 <= buf.length) {
+    const type = buf.toString('latin1', at + 4, at + 8);
+    if (!ISO_BOXES.has(type)) break;
+    if (type === 'ftyp') return ftypFormat(buf.subarray(at), ext);
+    if (type === 'wide' || type === 'pnot') quicktime = true;
+    seen++;
+    let size = buf.readUInt32BE(at);
+    if (size === 1 && at + 16 <= buf.length) size = Number(buf.readBigUInt64BE(at + 8));
+    if (size === 0) break; // runs to the end of the file
+    if (size < 8) return null;
+    at += size;
+  }
+  // One box alone could be chance; a "moov" or "mdat" or two valid boxes in
+  // a row is a movie file.
+  const first = buf.length >= 8 ? buf.toString('latin1', 4, 8) : '';
+  if (!seen || (seen < 2 && !['moov', 'mdat', 'moof'].includes(first))) return null;
+  if (quicktime) return 'mov';
+  const byExt = formatFromExt(ext);
+  return byExt && ['m4a', 'mov', 'mp4', '3gp'].includes(byExt) ? byExt : 'mp4';
 }
 
 // Office Open XML, OpenDocument and EPUB are all ZIP files; peek at the
@@ -74,7 +106,7 @@ function sniff(buf, ext = '') {
     return formatFromExt(ext) === 'raw' ? 'raw' : 'tiff'; // DNG, NEF, CR2 etc. are TIFF-based
   }
   if (ascii(buf, 0, 'FUJIFILMCCD-RAW') || ascii(buf, 0, 'IIRO') || ascii(buf, 0, 'IIU\0')) return 'raw';
-  const ftyp = ftypFormat(buf, ext);
+  const ftyp = ftypFormat(buf, ext) || isoBoxFormat(buf, ext);
   if (ftyp) return ftyp;
   if (ascii(buf, 0, '%PDF-')) return 'pdf';
   if (bytes(buf, 0, [0x50, 0x4b, 0x03, 0x04]) || bytes(buf, 0, [0x50, 0x4b, 0x05, 0x06])) return zipFormat(buf, ext);
@@ -140,6 +172,9 @@ function detectBuffer(buf, name = '') {
     ext,
     // e.g. a PNG that was saved with a .jpg name
     mismatch: Boolean(id && byExt && byExt !== id && !(byExt === 'raw' && id === 'tiff')),
+    // Recognised by content under an extension that isn't this format's own
+    // (".dvr" holding an MP4): converting to its real format just fixes it.
+    renamed: Boolean(id && ext && byExt !== id && !(byExt === 'raw' && id === 'tiff')),
   };
 }
 
@@ -158,4 +193,48 @@ function detect(file) {
   return detectBuffer(buf.subarray(0, n), file);
 }
 
-module.exports = { detect, detectBuffer, sniff };
+// FFmpeg's demuxer names (the "Input #0, <names>," line) -> our formats.
+// Video wins over audio when a container can hold both.
+function formatFromFfmpeg(report) {
+  const at = report.lastIndexOf('Input #0, ');
+  if (at < 0) return null;
+  const names = report.slice(at + 10).split(/,\s*from\s/)[0].split(',').map((n) => n.trim());
+  const rest = report.slice(at);
+  const video = /Stream #.*Video:/.test(rest.replace(/^.*attached pic.*$/gm, ''));
+  const audio = /Stream #.*Audio:/.test(rest);
+  if (!video && !audio) return null;
+  const has = (n) => names.includes(n);
+  if (has('mov') || has('mp4')) {
+    const brand = (rest.match(/major_brand\s*:\s*(\S+)/) || [])[1] || '';
+    if (brand === 'qt') return 'mov';
+    return video ? 'mp4' : 'm4a';
+  }
+  if (has('matroska') || has('webm')) return video ? (has('webm') && !has('matroska') ? 'webm' : 'mkv') : null;
+  const table = video
+    ? { avi: 'avi', flv: 'flv', asf: 'wmv', mpegts: 'ts', mpeg: 'mpeg', mpegvideo: 'mpeg', h264: 'mp4', hevc: 'mp4', ogg: null }
+    : { mp3: 'mp3', aac: 'aac', flac: 'flac', ogg: 'ogg', wav: 'wav', aiff: 'aiff', amr: 'amr', asf: 'wma', mpegts: 'ts', avi: null };
+  for (const n of names) if (table[n]) return table[n];
+  return null;
+}
+
+/**
+ * detect(), plus a look with FFmpeg when the content and name say nothing
+ * (or only an extension we don't know, like NVIDIA's ".dvr"). FFmpeg reads
+ * far more containers than the signatures above, so a recording with an
+ * odd header still counts as the video it is.
+ */
+async function detectDeep(file, ffmpeg, { timeout = 15000 } = {}) {
+  const d = detect(file);
+  if (d.format || !ffmpeg || TEXT_FORMATS.has(formatFromExt(d.ext))) return d;
+  let report = '';
+  try {
+    await run(ffmpeg, ['-hide_banner', '-nostdin', '-i', file], { timeout, onStderr: (s) => { if (report.length < 1e6) report += s; } });
+  } catch (e) {
+    if (!report) report = e.detail || '';
+  }
+  const id = formatFromFfmpeg(report);
+  if (!id) return d;
+  return { ...d, format: id, category: FORMATS[id].category, by: 'probe', renamed: Boolean(d.ext) };
+}
+
+module.exports = { detect, detectBuffer, detectDeep, formatFromFfmpeg, sniff };

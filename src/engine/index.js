@@ -5,7 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const { FORMATS, target, baseName } = require('./formats');
-const { detect } = require('./detect');
+const { detectDeep } = require('./detect');
 const registry = require('./registry');
 const { ConvertError, CancelledError } = require('./errors');
 const { TOOL_INFO } = require('./tools');
@@ -152,11 +152,11 @@ async function convert(job, env) {
   const onProgress = env.onProgress || (() => {});
   const log = env.log || (() => {});
 
-  const infos = inputs.map((file) => {
+  const infos = await Promise.all(inputs.map(async (file) => {
     checkInput(file);
-    const d = detect(file);
+    const d = await detectDeep(file, tools.ffmpeg);
     return { file, ...d };
-  });
+  }));
 
   const dest = job.outDir || path.dirname(inputs[0]);
   const rawName = combine ? (job.name || `${baseName(inputs[0])} (combined)`) : baseName(inputs[0]);
@@ -188,6 +188,9 @@ async function convert(job, env) {
     input: info.file,
     inputs: combine && to !== 'pdf' ? inputs : undefined,
     from: info.format,
+    // The input's name doesn't match its content (a ".dvr" that is an MP4):
+    // the same format as output just gives it the right name.
+    renamed: Boolean(info.renamed),
     to,
     name,
     work,

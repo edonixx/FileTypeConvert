@@ -112,7 +112,8 @@
       anchor,
       current: it.target,
       options: it.targets.map(decorate),
-      footer: `${it.formatLabel} file${it.mismatch ? ' (its name says otherwise; detected from its content)' : ''}`,
+      footer: `${it.formatLabel} file${it.mismatch ? ' (its name says otherwise; detected from its content)'
+        : it.renamed ? ` named .${it.ext} (detected from its content). Pick ${it.formatLabel} to save it with the right name.` : ''}`,
       onPick: (id) => {
         setTarget(it, id);
         remember(it.format, id);
@@ -205,7 +206,7 @@
       h('span.c-name', { role: 'cell' },
         icon(it.category || 'file', `kind kind-${it.category || 'file'}`),
         h('span.name-text', {}, h('span.fname', { text: it.name, title: it.file }), h('span.fdir', { text: it.dir, title: it.dir }))),
-      h('span.c-type', { role: 'cell' }, h('span.type-badge', { text: it.formatLabel, title: it.mismatch ? `Named .${it.ext} but the content is ${it.formatLabel}` : '' }),
+      h('span.c-type', { role: 'cell' }, h('span.type-badge', { text: it.formatLabel, title: it.mismatch || it.renamed ? `Named .${it.ext} but the content is ${it.formatLabel}` : '' }),
         it.mismatch ? icon('alert', 'warn-ico') : null),
       h('span.c-size', { role: 'cell', text: bytes(it.size) }),
       h('span.c-target', { role: 'cell' }, fmtBtn),

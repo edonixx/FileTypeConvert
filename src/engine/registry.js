@@ -159,7 +159,7 @@ const FORMAT_ORDER = [...Object.keys(FORMATS), ...Object.keys(OPERATIONS)];
  * Everything a file of format `from` can become. Unavailable targets are
  * included with the tools they need, so the UI can explain why.
  */
-function targetsFor(from, tools) {
+function targetsFor(from, tools, { renamed = false } = {}) {
   const ids = new Set();
   if (from && TABLE.has(from)) for (const to of TABLE.get(from).keys()) ids.add(to);
   for (const to of TABLE.get(ANY).keys()) if (genericRoutes(from, to).length) ids.add(to);
@@ -172,7 +172,9 @@ function targetsFor(from, tools) {
     const note = (route || routesFor(from, to)[0]).note;
     out.push({
       id: to,
-      label: to === from ? `${t.label} (re-encode)` : t.label,
+      // Same format under a wrong name (".dvr" holding MP4): saving as MP4
+      // is a quick copy with the right name, not a re-encode.
+      label: to === from && !renamed ? `${t.label} (re-encode)` : t.label,
       category: t.category,
       description: t.description,
       exts: t.exts || [],
@@ -187,7 +189,7 @@ function targetsFor(from, tools) {
   // "extract audio"), then the usual category order.
   const rank = (c) => (c === category ? -1 : CATEGORY_ORDER.indexOf(c));
   return out.sort((a, b) => (rank(a.category) - rank(b.category))
-    || ((a.id === from) - (b.id === from)) // "re-encode" last within its group
+    || (renamed ? (b.id === from) - (a.id === from) : (a.id === from) - (b.id === from)) // own format first if misnamed, else "re-encode" last
     || (FORMAT_ORDER.indexOf(a.id) - FORMAT_ORDER.indexOf(b.id)));
 }
 

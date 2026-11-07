@@ -11,7 +11,7 @@ const { describe } = require('./files');
 const { printToPdf } = require('./printpdf');
 const { detectTools, TOOL_INFO } = require('../engine/tools');
 const { CATEGORIES, FORMATS, target } = require('../engine/formats');
-const { detect } = require('../engine/detect');
+const { detectDeep } = require('../engine/detect');
 const { targetsFor, TABLE } = require('../engine/registry');
 const { FIELDS, PRESETS, GROUP_LABELS, defaults } = require('../engine/options');
 
@@ -274,7 +274,7 @@ function registerIpc() {
 }
 
 // Adds finished jobs to the conversion history (cancelled ones aren't kept).
-function recordHistory(u) {
+async function recordHistory(u) {
   const info = jobInfo.get(u.id);
   if (!info || !u.state) return;
   if (u.state === 'converting') { if (!info.startedAt) info.startedAt = Date.now(); return; }
@@ -282,7 +282,7 @@ function recordHistory(u) {
   jobInfo.delete(u.id);
   if (u.state === 'cancelled' || !settings.get('keepHistory')) return;
   let from = null;
-  try { from = info.inputs.length === 1 ? detect(info.inputs[0]).format : null; } catch {}
+  try { from = info.inputs.length === 1 ? (await detectDeep(info.inputs[0], tools.ffmpeg)).format : null; } catch {}
   const t = target(info.to);
   history.add({
     inputs: info.inputs,

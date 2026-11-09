@@ -85,4 +85,32 @@ async function findDownloadTools({ bundledDir, dataDir, log = () => {} }) {
   return { ytdlp, canUpdate, jsRuntime, ytdlpVersion: version };
 }
 
-module.exports = { findDownloadTools, newer };
+// Browsers yt-dlp can borrow a YouTube sign-in from, in the order they're
+// tried. Firefox first: on Windows, Chrome, Edge and other Chromium browsers
+// lock their cookies while open and encrypt them in a way that often can't
+// be read (https://github.com/yt-dlp/yt-dlp/issues/10927).
+const BROWSERS = [
+  { id: 'firefox', label: 'Firefox', win: ['%APPDATA%/Mozilla/Firefox/Profiles'], mac: ['~/Library/Application Support/Firefox/Profiles'], linux: ['~/.mozilla/firefox', '~/snap/firefox/common/.mozilla/firefox'] },
+  { id: 'chrome', label: 'Chrome', win: ['%LOCALAPPDATA%/Google/Chrome/User Data'], mac: ['~/Library/Application Support/Google/Chrome'], linux: ['~/.config/google-chrome'] },
+  { id: 'edge', label: 'Edge', win: ['%LOCALAPPDATA%/Microsoft/Edge/User Data'], mac: ['~/Library/Application Support/Microsoft Edge'], linux: ['~/.config/microsoft-edge'] },
+  { id: 'brave', label: 'Brave', win: ['%LOCALAPPDATA%/BraveSoftware/Brave-Browser/User Data'], mac: ['~/Library/Application Support/BraveSoftware/Brave-Browser'], linux: ['~/.config/BraveSoftware/Brave-Browser'] },
+  { id: 'opera', label: 'Opera', win: ['%APPDATA%/Opera Software/Opera Stable'], mac: ['~/Library/Application Support/com.operasoftware.Opera'], linux: ['~/.config/opera'] },
+  { id: 'vivaldi', label: 'Vivaldi', win: ['%LOCALAPPDATA%/Vivaldi/User Data'], mac: ['~/Library/Application Support/Vivaldi'], linux: ['~/.config/vivaldi'] },
+  { id: 'chromium', label: 'Chromium', win: ['%LOCALAPPDATA%/Chromium/User Data'], mac: ['~/Library/Application Support/Chromium'], linux: ['~/.config/chromium'] },
+  { id: 'safari', label: 'Safari', win: [], mac: ['~/Library/Containers/com.apple.Safari/Data/Library/Cookies', '~/Library/Cookies'], linux: [] },
+];
+
+function expand(p) {
+  const home = require('os').homedir();
+  return path.normalize(p.replace(/^~/, home).replace(/%(\w+)%/g, (_m, v) => process.env[v] || `%${v}%`));
+}
+
+/** The browsers that have a profile on this computer: [{ id, label }]. */
+function findBrowsers(platform = process.platform) {
+  const key = platform === 'win32' ? 'win' : platform === 'darwin' ? 'mac' : 'linux';
+  return BROWSERS.filter((b) => b[key].some((p) => {
+    try { return fs.statSync(expand(p)).isDirectory(); } catch { return false; }
+  })).map(({ id, label }) => ({ id, label }));
+}
+
+module.exports = { findDownloadTools, findBrowsers, BROWSERS, newer };

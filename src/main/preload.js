@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('api', {
     check: (text) => ipcRenderer.invoke('download:check', text),
     start: (d) => ipcRenderer.invoke('download:start', d),
     cancel: (id) => ipcRenderer.invoke('download:cancel', id),
+    browsers: () => ipcRenderer.invoke('download:browsers'),
     update: () => ipcRenderer.invoke('download:update'),
     pickFolder: () => ipcRenderer.invoke('dialog:download-dir'),
   },

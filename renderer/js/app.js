@@ -909,7 +909,26 @@
   let dlKind = 'mp4';
   let dlChecked = ''; // the last link text that was checked
 
-  const DL_ACTIVE = new Set(['queued', 'starting', 'downloading', 'finishing', 'updating']);
+  const DL_ACTIVE = new Set(['queued', 'starting', 'signin', 'downloading', 'finishing', 'updating']);
+  let dlBrowsers = []; // browsers with a profile on this computer
+
+  function renderBrowserChoice() {
+    const chosen = settings.downloadBrowser || 'auto';
+    const found = new Set(dlBrowsers.map((b) => b.id));
+    const list = [...dlBrowsers];
+    if (!['auto', 'none'].includes(chosen) && !found.has(chosen)) {
+      const b = meta.download.allBrowsers.find((x) => x.id === chosen);
+      if (b) list.push({ ...b, missing: true });
+    }
+    $('#dl-browser').replaceChildren(
+      h('option', { value: 'auto', selected: chosen === 'auto' }, dlBrowsers.length ? `Any of my browsers, if YouTube asks (${dlBrowsers.map((b) => b.label).join(', ')})` : 'Any of my browsers, if YouTube asks'),
+      ...list.map((b) => h('option', { value: b.id, selected: chosen === b.id }, `${b.label}, always${b.missing ? ' (not found on this computer)' : ''}`)),
+      h('option', { value: 'none', selected: chosen === 'none' }, "Don't use a sign-in"));
+    const hint = $('#dl-browser-hint');
+    if (chosen === 'none') hint.textContent = 'Videos that need a signed-in YouTube account won\'t download.';
+    else if (!dlBrowsers.length) hint.textContent = 'No browsers found on this computer. Sign in to YouTube in Firefox, Chrome or Edge if YouTube asks you to.';
+    else hint.textContent = 'When YouTube asks you to sign in, the app uses your browser\'s YouTube sign-in. It stays on this computer and is only sent to YouTube. Firefox works best.';
+  }
 
   function renderDownloadForm() {
     for (const b of $$('#dl-kind button')) b.setAttribute('aria-checked', String(b.dataset.kind === dlKind));
@@ -946,8 +965,10 @@
     dlKind = prefill.kind || settings.downloadKind || 'mp4';
     if (prefill.quality) settings[dlKind === 'mp3' ? 'downloadAudioQuality' : 'downloadVideoQuality'] = prefill.quality;
     renderDownloadForm();
+    renderBrowserChoice();
     renderDownloads();
     openDialog('#download-dialog');
+    api.download.browsers().then((list) => { dlBrowsers = list; renderBrowserChoice(); });
     const input = $('#dl-url');
     if (prefill.url) {
       input.value = prefill.url;
@@ -967,7 +988,7 @@
     if (e) e.preventDefault();
     const url = $('#dl-url').value.trim();
     const quality = $('#dl-quality').value;
-    const res = await api.download.start({ url, kind: dlKind, quality });
+    const res = await api.download.start({ url, kind: dlKind, quality, browser: $('#dl-browser').value });
     if (res.error) {
       setUrlMessage(res.error, true);
       $('#dl-url').focus();
@@ -1007,6 +1028,7 @@
       case 'queued': return 'Waiting for the download before it…';
       case 'starting': return 'Getting the video details…';
       case 'updating': return 'Updating the downloader, then trying again…';
+      case 'signin': return `YouTube asked to sign in. Trying your ${d.browser} sign-in…`;
       case 'downloading': {
         const bits = [pct];
         if (d.speed) bits.push(`${bytes(Math.round(d.speed))}/s`);
@@ -1079,7 +1101,7 @@
       const pct = Math.round((d.progress || 0) * 100);
       const fill = h('span');
       fill.style.width = `${pct}%`; // set through the DOM: the page's security policy blocks inline styles
-      bar = h(`div.bar.small${d.state === 'starting' || d.state === 'updating' || d.state === 'queued' ? '.indeterminate' : ''}`, { role: 'progressbar', 'aria-label': 'Download progress', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, fill);
+      bar = h(`div.bar.small${['starting', 'updating', 'queued', 'signin'].includes(d.state) ? '.indeterminate' : ''}`, { role: 'progressbar', 'aria-label': 'Download progress', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, fill);
     }
     const el = h(`li.dl-item.${d.state}`, {},
       icon(kind, `kind kind-${kind}`),
@@ -1134,6 +1156,10 @@
       if (dir) { settings.downloadDir = dir; renderDownloadForm(); }
     });
     $('#dl-update').addEventListener('click', updateDownloader);
+    $('#dl-browser').addEventListener('change', async (e) => {
+      settings = await api.setSettings({ downloadBrowser: e.target.value });
+      renderBrowserChoice();
+    });
     // Pasting a link anywhere outside a text box opens the download window.
     document.addEventListener('paste', async (e) => {
       if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;

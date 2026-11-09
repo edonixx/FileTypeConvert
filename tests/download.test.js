@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { Downloader, parseLink, siteLabel, ytdlpArgs, parseLine, explain } = require('../src/main/download');
+const { Downloader, parseLink, siteLabel, ytdlpArgs, parseLine, explain, cookieProblem } = require('../src/main/download');
 const { newer } = require('../src/main/downloadtools');
 const { History } = require('../src/main/history');
 const { detectTools } = require('../src/engine/tools');
@@ -74,7 +74,21 @@ test('compares yt-dlp versions', () => {
   assert.equal(newer('2026.10.22', '2026.10.22'), false);
 });
 
-async function setup(t) {
+test('tells cookie problems apart from YouTube asking to sign in', () => {
+  const bot = explain("ERROR: [youtube] x: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser or --cookies for the authentication.", 1);
+  assert.equal(bot.signIn, true);
+  assert.ok(!bot.cookieError);
+  assert.equal(cookieProblem('ERROR: Could not copy Chrome cookie database.', 'chrome').kind, 'locked');
+  assert.match(cookieProblem('ERROR: Could not copy Chrome cookie database.', 'chrome').hint, /Close Chrome/);
+  assert.equal(cookieProblem('ERROR: Failed to decrypt with DPAPI', 'edge').kind, 'encrypted');
+  assert.equal(cookieProblem('ERROR: could not find firefox cookies database in /x', 'firefox').kind, 'missing');
+  assert.equal(explain('ERROR: Failed to decrypt with DPAPI', 1, 'edge').cookieError, true);
+  const args = ytdlpArgs({ url: 'https://youtu.be/x', kind: 'mp4', workDir: '/w', browser: 'firefox' });
+  assert.equal(args[args.indexOf('--cookies-from-browser') + 1], 'firefox');
+  assert.ok(!ytdlpArgs({ url: 'https://youtu.be/x', kind: 'mp4', workDir: '/w' }).includes('--cookies-from-browser'));
+});
+
+async function setup(t, browsers = []) {
   const tools = await detectTools();
   if (!tools.ffmpeg) { t.skip('FFmpeg not available'); return null; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'download-test-'));
@@ -82,7 +96,7 @@ async function setup(t) {
   process.env.FAKE_YTDLP_STATE = marker;
   const updates = [];
   const dl = new Downloader({
-    getTools: async () => ({ ytdlp: [process.execPath, FAKE], ffmpeg: tools.ffmpeg, jsRuntime: null, canUpdate: true }),
+    getTools: async () => ({ ytdlp: [process.execPath, FAKE], ffmpeg: tools.ffmpeg, jsRuntime: null, canUpdate: true, browsers }),
   });
   dl.on('update', (u) => updates.push(u));
   const finished = (id) => new Promise((resolve) => {
@@ -162,6 +176,60 @@ test('cancels a download and cleans up', async (t) => {
   await new Promise((r) => setTimeout(r, 300));
   assert.deepEqual(fs.readdirSync(out).filter((f) => f.startsWith('.')), []);
   s.done();
+});
+
+const B = { firefox: { id: 'firefox', label: 'Firefox' }, chrome: { id: 'chrome', label: 'Chrome' }, edge: { id: 'edge', label: 'Edge' } };
+
+test('uses a browser sign-in when YouTube asks, trying each browser', async (t) => {
+  const s = await setup(t, [B.chrome, B.edge, B.firefox]);
+  if (!s) return;
+  const out = path.join(s.dir, 'out');
+  const id = s.dl.add({ url: 'https://youtu.be/needs-signin', kind: 'mp3', outDir: out });
+  const u = await s.finished(id);
+  assert.equal(u.state, 'done', JSON.stringify(u.error));
+  assert.deepEqual(s.updates.filter((x) => x.id === id && x.state === 'signin').map((x) => x.browser), ['Chrome', 'Edge', 'Firefox']);
+  assert.ok(!fs.existsSync(s.marker), 'no yt-dlp update needed');
+
+  // Never asks to sign in: no browser is touched.
+  const id2 = s.dl.add({ url: 'https://youtu.be/abc123', kind: 'mp4', outDir: out });
+  assert.equal((await s.finished(id2)).state, 'done');
+  assert.ok(!s.updates.some((x) => x.id === id2 && x.state === 'signin'));
+
+  // "Don't use a sign-in"
+  const id3 = s.dl.add({ url: 'https://youtu.be/needs-signin', kind: 'mp4', outDir: out, browser: 'none' });
+  const u3 = await s.finished(id3);
+  assert.equal(u3.state, 'failed');
+  assert.ok(!s.updates.some((x) => x.id === id3 && x.state === 'signin'));
+
+  // One browser chosen: used straight away.
+  const id4 = s.dl.add({ url: 'https://youtu.be/needs-signin', kind: 'mp4', outDir: out, browser: 'firefox' });
+  assert.equal((await s.finished(id4)).state, 'done');
+  s.done();
+});
+
+test('explains why no browser sign-in worked', async (t) => {
+  const s = await setup(t, [B.chrome, B.edge]);
+  if (!s) return;
+  const out = path.join(s.dir, 'out');
+  const u = await s.finished(s.dl.add({ url: 'https://youtu.be/needs-signin', kind: 'mp4', outDir: out }));
+  assert.equal(u.state, 'failed');
+  assert.match(u.error.message, /signed in/);
+  assert.match(u.error.hint, /Close Chrome/);
+  assert.match(u.error.hint, /Edge protects its sign-in/);
+  assert.match(u.error.hint, /Firefox/);
+
+  const s2 = await setup(t, [B.firefox]);
+  const u2 = await s2.finished(s2.dl.add({ url: 'https://youtu.be/signed-out', kind: 'mp4', outDir: out }));
+  assert.equal(u2.state, 'failed');
+  assert.match(u2.error.hint, /used the sign-in from Firefox, but YouTube still asked/);
+
+  const s3 = await setup(t, []);
+  const u3 = await s3.finished(s3.dl.add({ url: 'https://youtu.be/needs-signin', kind: 'mp4', outDir: out }));
+  assert.match(u3.error.hint, /Sign in to YouTube in a web browser/);
+
+  const u4 = await s3.finished(s3.dl.add({ url: 'https://youtu.be/needs-signin', kind: 'mp4', outDir: out, browser: 'chrome' }));
+  assert.equal(u4.error.message, 'Chrome has its sign-in locked while it\'s open.');
+  [s, s2, s3].forEach((x) => x.done());
 });
 
 test('history records downloads with their link', async () => {

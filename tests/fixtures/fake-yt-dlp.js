@@ -3,6 +3,9 @@
 //   .../private  -> fails like a private video
 //   .../broken   -> fails with an unknown error until "--update" has run
 //   .../slow     -> keeps "downloading" until it is stopped
+//   .../needs-signin -> asks to sign in; works with Firefox's cookies, while
+//                    Chrome's are "locked" and Edge's can't be decrypted
+//   .../signed-out -> asks to sign in, whichever browser is used
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
@@ -26,6 +29,13 @@ const audio = args.includes('--write-thumbnail');
 if (url.endsWith('/private')) {
   console.error('ERROR: [youtube] abc123: Private video. Sign in if you\'ve been granted access to this video');
   process.exit(1);
+}
+const browser = opt('--cookies-from-browser');
+const BOT = "ERROR: [youtube] abc123: Sign in to confirm you\u2019re not a bot. Use --cookies-from-browser or --cookies for the authentication.";
+if (url.endsWith('/needs-signin') || url.endsWith('/signed-out')) {
+  if (browser === 'chrome') { console.error('ERROR: Could not copy Chrome cookie database. See  https://github.com/yt-dlp/yt-dlp/issues/7271  for more info'); process.exit(1); }
+  if (browser === 'edge') { console.error('ERROR: Failed to decrypt with DPAPI. See  https://github.com/yt-dlp/yt-dlp/issues/10927  for more info'); process.exit(1); }
+  if (!browser || url.endsWith('/signed-out')) { console.error(BOT); process.exit(1); }
 }
 if (url.endsWith('/broken') && !(marker && fs.existsSync(marker))) {
   console.error('ERROR: [youtube] abc123: Something new and strange happened');

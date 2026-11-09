@@ -41,6 +41,15 @@ MP4s prefer H.264 video and AAC sound so they play everywhere; MP3s get the vide
 and thumbnail as their tags and cover art. Other sites that [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 supports work too. Single videos only: a playlist link is refused with a hint.
 
+**Signing in.** YouTube sometimes asks "Sign in to confirm you're not a bot", and age-restricted or
+members-only videos need an account. When that happens, the app uses the YouTube sign-in from a
+browser on your computer: it tries each one it finds (Firefox first), and stops at the first that
+works. yt-dlp reads the browser's cookies locally and only sends them to YouTube. **Use sign-in from**
+in the download window can pick one browser to always use, or turn this off. On Windows, Firefox is
+the most reliable choice. Chrome, Edge and other Chromium browsers lock their cookies while they're
+open, and newer versions encrypt them in a way yt-dlp often can't read. The error message says which
+problem it hit and what to do.
+
 Only download videos you made yourself or have permission to use. The app says so in the download
 window.
 

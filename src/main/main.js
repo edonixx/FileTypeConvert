@@ -8,7 +8,7 @@ const { Logger } = require('./logger');
 const { JobRunner } = require('./jobs');
 const { History } = require('./history');
 const { Downloader, parseLink, siteLabel, VIDEO_QUALITIES, AUDIO_QUALITIES, KINDS } = require('./download');
-const { findDownloadTools } = require('./downloadtools');
+const { findDownloadTools, findBrowsers, BROWSERS } = require('./downloadtools');
 const { describe } = require('./files');
 const { printToPdf } = require('./printpdf');
 const { detectTools, TOOL_INFO } = require('../engine/tools');
@@ -229,6 +229,7 @@ function registerIpc() {
       videoQualities: Object.entries(VIDEO_QUALITIES).map(([id, q]) => ({ id, label: q.label })).reverse(),
       audioQualities: Object.entries(AUDIO_QUALITIES).map(([id, q]) => ({ id, label: q.label })).reverse(),
       defaultDir: app.getPath('downloads'),
+      allBrowsers: BROWSERS.map(({ id, label }) => ({ id, label })),
     },
   }));
 
@@ -273,12 +274,14 @@ function registerIpc() {
     const kind = KINDS[d.kind] ? d.kind : 'mp4';
     const quality = String(d.quality || '');
     settings.set({ downloadKind: kind, [kind === 'mp3' ? 'downloadAudioQuality' : 'downloadVideoQuality']: quality });
+    if (typeof d.browser === 'string') settings.set({ downloadBrowser: d.browser });
     try {
-      return { id: downloader.add({ url: parsed.url, kind, quality, outDir, conflict: settings.get('conflict') }) };
+      return { id: downloader.add({ url: parsed.url, kind, quality, outDir, conflict: settings.get('conflict'), browser: settings.get('downloadBrowser') }) };
     } catch (e) {
       return { error: e.message };
     }
   });
+  ipcMain.handle('download:browsers', () => findBrowsers());
   ipcMain.handle('download:cancel', (_e, id) => downloader.cancel(typeof id === 'string' ? id : undefined));
   ipcMain.handle('download:update', async () => {
     const before = (await downloadTools).ytdlpVersion;
@@ -426,7 +429,7 @@ if (!app.requestSingleInstanceLock()) {
     downloader = new Downloader({
       getTools: async () => {
         const d = await downloadTools;
-        return { ytdlp: d.ytdlp, canUpdate: d.canUpdate, jsRuntime: d.jsRuntime, ffmpeg: tools.ffmpeg };
+        return { ytdlp: d.ytdlp, canUpdate: d.canUpdate, jsRuntime: d.jsRuntime, ffmpeg: tools.ffmpeg, browsers: findBrowsers() };
       },
       log: (...a) => logger.log(...a),
     });

@@ -77,7 +77,7 @@ function siteLabel(link) {
 }
 
 /** The yt-dlp command line for one download. */
-function ytdlpArgs({ url, kind, quality, ffmpeg, jsRuntime, workDir }) {
+function ytdlpArgs({ url, kind, quality, ffmpeg, jsRuntime, workDir, browser }) {
   const args = [
     '--ignore-config', '--no-playlist', '--newline', '--color', 'never',
     '--no-mtime', '--windows-filenames', '--no-overwrites',
@@ -91,6 +91,9 @@ function ytdlpArgs({ url, kind, quality, ffmpeg, jsRuntime, workDir }) {
     '--progress-template', 'postprocess:FCPP %(progress.postprocessor)s %(progress.status)s',
   ];
   if (ffmpeg) args.push('--ffmpeg-location', ffmpeg);
+  // Borrow the YouTube sign-in from a browser on this computer. yt-dlp reads
+  // its cookies locally and only sends them to the site being downloaded.
+  if (browser) args.push('--cookies-from-browser', browser);
   if (jsRuntime) {
     // Only Deno is on by default, so other runtimes replace the default list.
     if (jsRuntime.name !== 'deno') args.push('--no-js-runtimes');
@@ -132,31 +135,56 @@ function parseLine(line) {
   return null;
 }
 
-// [pattern in yt-dlp's errors, message, hint, worth updating yt-dlp and retrying?]
+// [pattern in yt-dlp's errors, message, hint, worth updating yt-dlp and retrying?, a browser sign-in may help?]
 const ERRORS = [
   [/does not pass filter|is_live|live_status|This live event will begin|Premieres in|is a live stream/i,
     "Live streams and premieres can't be downloaded while they're live or before they start.", 'Try again once the stream has finished and the video is up.', false],
   [/Private video|This video is private/i, 'This video is private.', 'Only its owner can see it, so it can\'t be downloaded.', false],
-  [/confirm your age|age[- ]restricted|inappropriate for some users/i, 'This video is age-restricted.', 'YouTube only shows it to signed-in adults, so the app can\'t download it.', false],
-  [/members-only|Join this channel|available to this channel's members/i, 'This video is for channel members only.', 'It can\'t be downloaded without a membership.', false],
+  [/confirm your age|age[- ]restricted|inappropriate for some users/i, 'This video is age-restricted.', 'YouTube only shows it to signed-in adults. Sign in to YouTube in your browser with an adult account, then try again.', false, true],
+  [/members-only|Join this channel|available to this channel's members/i, 'This video is for channel members only.', 'Sign in to YouTube in your browser with the account that has the membership, then try again.', false, true],
   [/Video unavailable|This video (?:is|has been) (?:no longer )?(?:available|removed)|has been removed|account .* terminated|HTTP Error 404|not available in your country|uploader has not made this video available/i,
     "This video isn't available.", 'It may have been removed, made private or blocked in your country. Check the link opens in your browser.', false],
   [/Unsupported URL|is not a valid URL|No video formats found|no suitable InfoExtractor/i,
     "There's no video the app can download at that link.", 'Copy the link of the video page itself (from the address bar or the Share button) and try again.', false],
   [/getaddrinfo|Name or service not known|nodename nor servname|Failed to resolve|Network is unreachable|Connection refused|timed out|ConnectionResetError|Unable to download webpage|Temporary failure in name resolution|No route to host|SSL:|CERTIFICATE_VERIFY_FAILED/i,
     "Couldn't reach the website.", 'Check you\'re connected to the internet and try again.', false],
-  [/HTTP Error 429|Too Many Requests|confirm you.?re not a bot|rate.?limit/i,
+  [/confirm you.?re not a bot|Sign in to confirm|Use --cookies/i,
+    'YouTube wants you to be signed in to download this.', 'Sign in to YouTube in your web browser on this computer, then try again.', true, true],
+  [/HTTP Error 429|Too Many Requests|rate.?limit/i,
     'YouTube is limiting downloads from this computer for now.', 'Wait a while (an hour or so) and try again.', true],
   [/ENOSPC|No space left on device/i, 'The disk is full.', 'Free up some space or choose a different folder under "Save to".', false],
   [/EACCES|EPERM|Permission denied|read-only file system/i, "The app isn't allowed to save in that folder.", 'Choose a different folder under "Save to".', false],
   [/Requested format is not available/i, "That quality isn't available for this video.", 'Pick a different quality and try again.', true],
 ];
 
-function explain(stderr, code) {
+const BROWSER_NAMES = { firefox: 'Firefox', chrome: 'Chrome', edge: 'Edge', brave: 'Brave', opera: 'Opera', vivaldi: 'Vivaldi', chromium: 'Chromium', safari: 'Safari', whale: 'Whale' };
+const browserName = (id) => BROWSER_NAMES[id] || id;
+
+// yt-dlp couldn't read a browser's sign-in. Returns { message, hint, kind } or null.
+function cookieProblem(text, browser) {
+  // YouTube's own "sign in" error also mentions --cookies: that isn't one.
+  const hit = text.split(/\r?\n/).some((l) => /^ERROR:/.test(l) && !/--cookies|confirm you|Sign in to/i.test(l) && /cookie|DPAPI|keyring|decrypt|app.?bound/i.test(l));
+  if (!hit) return null;
+  const name = browser ? browserName(browser) : 'your browser';
+  if (/Could not copy .*cookie database|database is locked|being used by another process/i.test(text)) {
+    return { kind: 'locked', message: `${name} has its sign-in locked while it's open.`, hint: `Close ${name} completely (including any icon by the clock), then try again. Or sign in to YouTube in Firefox, which works while open.` };
+  }
+  if (/DPAPI|app.?bound|Failed to decrypt/i.test(text)) {
+    return { kind: 'encrypted', message: `${name} protects its sign-in in a way the app can't read.`, hint: 'Sign in to YouTube in Firefox on this computer and choose Firefox under "Use sign-in from", then try again.' };
+  }
+  if (/could not find .*cookies? database|no such file|unsupported browser/i.test(text)) {
+    return { kind: 'missing', message: `Couldn't find a sign-in in ${name}.`, hint: `Open ${name}, sign in to YouTube, then try again. Or choose a different browser under "Use sign-in from".` };
+  }
+  return { kind: 'other', message: `Couldn't use the sign-in from ${name}.`, hint: 'Choose a different browser under "Use sign-in from" (Firefox works best), then try again.' };
+}
+
+function explain(stderr, code, browser) {
   const errors = stderr.split(/\r?\n/).filter((l) => /^ERROR:/.test(l)).join('\n');
   const text = errors || stderr;
-  for (const [re, message, hint, retry] of ERRORS) {
-    if (re.test(text)) return { error: new ConvertError(message, hint, stderr.trim()), retry };
+  const cookies = cookieProblem(text, browser);
+  if (cookies) return { error: new ConvertError(cookies.message, cookies.hint, stderr.trim()), retry: false, cookieError: true };
+  for (const [re, message, hint, retry, signIn = false] of ERRORS) {
+    if (re.test(text)) return { error: new ConvertError(message, hint, stderr.trim()), retry, signIn };
   }
   return {
     error: new ConvertError("The video couldn't be downloaded.",
@@ -248,7 +276,7 @@ const exists = (p) => { try { fs.statSync(p); return true; } catch { return fals
 class Downloader extends EventEmitter {
   /**
    * @param {object} o
-   * @param {() => Promise<{ ytdlp, ffmpeg, jsRuntime, canUpdate }>} o.getTools
+   * @param {() => Promise<{ ytdlp, ffmpeg, jsRuntime, canUpdate, browsers?: Array<{id, label}> }>} o.getTools
    * @param {(...a) => void} [o.log]
    */
   constructor({ getTools, log = () => {} }) {
@@ -267,7 +295,7 @@ class Downloader extends EventEmitter {
 
   /**
    * Queues a download.
-   * @param {{ url, kind: 'mp4'|'mp3', quality, outDir, conflict }} d
+   * @param {{ url, kind: 'mp4'|'mp3', quality, outDir, conflict, browser?: 'auto'|'none'|string }} d
    * @returns {string} its id
    */
   add(d) {
@@ -280,6 +308,7 @@ class Downloader extends EventEmitter {
       quality: String(d.quality || (d.kind === 'mp3' ? '192' : '1080')),
       outDir: d.outDir,
       conflict: d.conflict || 'rename',
+      browser: typeof d.browser === 'string' ? d.browser : 'auto',
       controller: new AbortController(),
       title: '',
       createdAt: Date.now(),
@@ -354,15 +383,20 @@ class Downloader extends EventEmitter {
       throw new ConvertError("Can't save to this folder: it's read-only or you don't have permission.", 'Choose a different folder under "Save to".', e.message);
     }
     try {
-      let attempt = await this.fetch(job, tools, workDir);
-      if (!attempt.ok && attempt.retry && tools.canUpdate && !this.updated && !job.controller.signal.aborted) {
+      const fresh = () => { fs.rmSync(workDir, { recursive: true, force: true }); fs.mkdirSync(workDir, { recursive: true }); };
+      const mode = job.browser || 'auto'; // 'auto', 'none', or a browser id
+      let attempt = await this.fetch(job, tools, workDir, mode === 'auto' || mode === 'none' ? null : mode);
+      if (!attempt.ok && attempt.signIn && mode === 'auto' && !job.controller.signal.aborted) {
+        // YouTube wants a signed-in user: try the browsers on this computer.
+        attempt = await this.withBrowserSignIn(job, tools, workDir, fresh, attempt);
+      }
+      if (!attempt.ok && attempt.retry && !attempt.triedBrowsers && tools.canUpdate && !this.updated && !job.controller.signal.aborted) {
         // YouTube changes break older versions of yt-dlp; update and retry once.
         this.emitUpdate(job, { state: 'updating', progress: 0, speed: null, eta: null });
         const updated = await this.update();
         if (updated && !job.controller.signal.aborted) {
-          fs.rmSync(workDir, { recursive: true, force: true });
-          fs.mkdirSync(workDir, { recursive: true });
-          attempt = await this.fetch(job, await this.getTools(), workDir);
+          fresh();
+          attempt = await this.fetch(job, await this.getTools(), workDir, mode === 'auto' || mode === 'none' ? null : mode);
         }
       }
       if (job.controller.signal.aborted) throw new Error('cancelled');
@@ -392,9 +426,40 @@ class Downloader extends EventEmitter {
     }
   }
 
-  // One run of yt-dlp. Resolves { ok, file, info } or { ok: false, error, retry }.
-  async fetch(job, tools, workDir) {
-    const args = ytdlpArgs({ url: job.url, kind: job.kind, quality: job.quality, ffmpeg: tools.ffmpeg, jsRuntime: tools.jsRuntime, workDir });
+  /**
+   * Retries with each browser's sign-in until one works. If none does, the
+   * error says why, browser by browser where that helps.
+   */
+  async withBrowserSignIn(job, tools, workDir, fresh, first) {
+    const browsers = tools.browsers || [];
+    if (!browsers.length) {
+      return { ...first, triedBrowsers: true, error: new ConvertError(first.error.message, 'Sign in to YouTube in a web browser on this computer (Firefox works best), then try again.', first.error.detail) };
+    }
+    const problems = [];
+    for (const b of browsers) {
+      if (job.controller.signal.aborted) break;
+      fresh();
+      this.emitUpdate(job, { state: 'signin', browser: b.label, progress: 0, speed: null, eta: null });
+      const a = await this.fetch(job, tools, workDir, b.id);
+      if (a.ok) return a;
+      if (!a.cookieError && !a.signIn) return a; // a different problem: report it
+      problems.push({ browser: b, attempt: a });
+    }
+    const unreadable = problems.filter((p) => p.attempt.cookieError);
+    const signedOut = problems.filter((p) => !p.attempt.cookieError).map((p) => p.browser.label);
+    let hint;
+    if (signedOut.length) {
+      hint = `The app used the sign-in from ${signedOut.join(' and ')}, but YouTube still asked to sign in. Open YouTube there and check you're signed in, then try again.`;
+    } else {
+      hint = unreadable.map((p) => `${p.attempt.error.message} ${p.attempt.error.hint}`).join(' ');
+    }
+    const detail = problems.map((p) => `--- ${p.browser.label} ---\n${p.attempt.error.detail}`).join('\n');
+    return { ok: false, triedBrowsers: true, retry: false, error: new ConvertError(first.error.message, hint, `${first.error.detail}\n${detail}`) };
+  }
+
+  // One run of yt-dlp. Resolves { ok, file, info } or { ok: false, error, retry, signIn, cookieError }.
+  async fetch(job, tools, workDir, browser = null) {
+    const args = ytdlpArgs({ url: job.url, kind: job.kind, quality: job.quality, ffmpeg: tools.ffmpeg, jsRuntime: tools.jsRuntime, workDir, browser });
     this.log(`download: ${[].concat(tools.ytdlp).join(' ')} ${args.join(' ')}`);
     let info = {};
     let file = null;
@@ -438,9 +503,9 @@ class Downloader extends EventEmitter {
       file = found.sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0] || null;
     }
     if (res.code === 0 && file) return { ok: true, file, info };
-    if (res.code === 0 && /does not pass filter/i.test(res.stderr)) return { ok: false, ...explain(res.stderr, res.code) };
-    if (res.code === 0) return { ok: false, ...explain(`${res.stderr}\nERROR: no file was saved`, res.code) };
-    return { ok: false, ...explain(res.stderr, res.code) };
+    if (res.code === 0 && /does not pass filter/i.test(res.stderr)) return { ok: false, ...explain(res.stderr, res.code, browser) };
+    if (res.code === 0) return { ok: false, ...explain(`${res.stderr}\nERROR: no file was saved`, res.code, browser) };
+    return { ok: false, ...explain(res.stderr, res.code, browser) };
   }
 
   // Progress updates, at most five a second.
@@ -481,4 +546,4 @@ class Downloader extends EventEmitter {
   }
 }
 
-module.exports = { Downloader, parseLink, siteLabel, ytdlpArgs, parseLine, explain, VIDEO_QUALITIES, AUDIO_QUALITIES, KINDS };
+module.exports = { Downloader, parseLink, siteLabel, ytdlpArgs, parseLine, explain, cookieProblem, VIDEO_QUALITIES, AUDIO_QUALITIES, KINDS };

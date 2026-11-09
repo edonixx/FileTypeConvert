@@ -18,6 +18,7 @@ const DEFAULTS = {
   downloadKind: 'mp4', // 'mp4' | 'mp3'
   downloadVideoQuality: '1080',
   downloadAudioQuality: '192',
+  downloadBrowser: 'auto', // whose YouTube sign-in to use: 'auto' (when asked), 'none', or a browser
   windowBounds: null,
 };
 
@@ -29,6 +30,7 @@ const ENUMS = {
   downloadKind: ['mp4', 'mp3'],
   downloadVideoQuality: ['best', '2160', '1440', '1080', '720', '480'],
   downloadAudioQuality: ['320', '192', '128'],
+  downloadBrowser: ['auto', 'none', 'firefox', 'chrome', 'edge', 'brave', 'opera', 'vivaldi', 'chromium', 'safari'],
 };
 
 class Settings {

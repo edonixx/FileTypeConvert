@@ -500,3 +500,35 @@ pre { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; overflow
 @media (max-width: 760px) {
   .hist-when { display: none; }
 }
+
+/* Download from a link */
+.dl-url-row { display: flex; gap: 8px; }
+.input {
+  flex: 1; min-width: 0; min-height: 36px; padding: 6px 10px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); background: var(--panel); color: var(--text); font-size: 14px;
+}
+.input[aria-invalid="true"] { border-color: var(--danger); }
+#dl-url-msg.bad { color: var(--danger); }
+.dl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
+.segmented.two { grid-template-columns: repeat(2, 1fr); }
+.segmented button .ico { vertical-align: -2px; margin-right: 5px; }
+.dl-dir { margin-left: 0; }
+.dl-form #dl-start { width: 100%; margin-top: 16px; }
+.dl-list { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-direction: column; gap: 8px; }
+.dl-list:empty { display: none; }
+.dl-item { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.dl-item > .kind { align-self: start; margin-top: 2px; }
+.dl-main { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.dl-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-sub { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dl-item.failed .dl-sub.err { color: var(--danger); }
+.dl-item .bar { grid-column: 2 / 3; margin-top: 2px; }
+.dl-item.done .bar > span { background: var(--ok); }
+.dl-actions { display: flex; gap: 6px; align-items: center; grid-row: 1; grid-column: 3; }
+.dl-rights { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; color: var(--muted); margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); }
+.dl-rights .ico { flex: none; margin-top: 2px; }
+#download-dialog .dialog-foot { align-items: center; }
+#download-dialog .spacer { flex: 1; }
+@media (max-width: 620px) {
+  .dl-grid { grid-template-columns: 1fr; }
+}

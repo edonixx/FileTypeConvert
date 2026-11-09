@@ -43,6 +43,22 @@ const TOOL_INFO = {
     url: 'https://calibre-ebook.com/download',
     install: 'Download Calibre (free) from calibre-ebook.com, install it, then click "Check again".',
   },
+  ytdlp: {
+    name: 'yt-dlp',
+    purpose: 'downloading videos and music from YouTube links',
+    url: 'https://github.com/yt-dlp/yt-dlp#installation',
+    install: isWin ? 'yt-dlp normally comes with the app. Reinstalling the app should restore it.'
+      : isMac ? 'Run "brew install yt-dlp", then click "Check again".'
+        : 'Install the "yt-dlp" package (or run "pip install yt-dlp"), then click "Check again".',
+  },
+  deno: {
+    name: 'Deno',
+    purpose: 'YouTube downloads (yt-dlp needs it to read YouTube pages)',
+    url: 'https://docs.deno.com/runtime/getting_started/installation/',
+    install: isWin ? 'Deno normally comes with the app. Reinstalling the app should restore it.'
+      : isMac ? 'Run "brew install deno" (or install Node.js 22 or newer), then click "Check again".'
+        : 'Install Deno from deno.com (or Node.js 22 or newer), then click "Check again".',
+  },
   electron: {
     name: 'Built-in PDF printer',
     purpose: 'HTML, Markdown and text to PDF',
@@ -122,4 +138,4 @@ async function detectTools() {
   };
 }
 
-module.exports = { detectTools, TOOL_INFO };
+module.exports = { detectTools, findOnSystem, TOOL_INFO };

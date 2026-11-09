@@ -29,6 +29,28 @@ kept in case you reinstall.
 3. **Convert.** Choose where to save (next to the originals, or a folder you pick) and what to do if a
    file with the same name exists (keep both, skip, or replace), then press **Convert**.
 
+### Download from a YouTube link
+
+Press **From a link** (or Ctrl+D), or just paste a YouTube link into the window (Ctrl+V). Choose
+**MP4 video** or **MP3 audio** and a quality, then **Download**. You can queue several links; each
+shows its progress and can be cancelled, and finished files can be opened, shown in their folder, or
+sent to the list to convert to something else. Downloads go to your Downloads folder unless you pick
+another, and appear in **History** with a **Download again** button.
+
+MP4s prefer H.264 video and AAC sound so they play everywhere; MP3s get the video's title, channel
+and thumbnail as their tags and cover art. Other sites that [yt-dlp](https://github.com/yt-dlp/yt-dlp)
+supports work too. Single videos only: a playlist link is refused with a hint.
+
+Only download videos you made yourself or have permission to use. The app says so in the download
+window.
+
+The Windows app ships [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [Deno](https://deno.com) (the
+JavaScript runtime yt-dlp needs for YouTube). YouTube changes often and old versions of yt-dlp stop
+working, so the app runs yt-dlp from a copy in its data folder that can update itself: when a download
+fails for an unknown reason, it updates yt-dlp and tries once more, and **Update the downloader** in
+the download window does it on demand. On macOS and Linux, install `yt-dlp` and `deno` (or Node.js
+22+) yourself.
+
 ### Features
 
 - Batch queue showing each file's name, detected type, size, chosen format and live status
@@ -71,6 +93,7 @@ kept in case you reinstall.
 | Ctrl+O / Ctrl+Shift+O | Add files / add folder |
 | Ctrl+F | Choose format for all files |
 | Ctrl+Enter | Convert |
+| Ctrl+D, or Ctrl+V outside a text box | Download from a YouTube link |
 | Ctrl+. | Cancel all |
 | Ctrl+A, ↑/↓, Enter, Delete | Select files, move through the list, pick a file's format, remove from list |
 | Ctrl+Shift+L | Toggle light/dark |
@@ -247,6 +270,7 @@ npm test             # unit tests (registry, detection, data, engine edge cases,
 npm run smoke        # end-to-end: generates samples and runs every available conversion
 npm run smoke image  # ...only for one category or format
 npm run bench        # times a fixed set of conversions (bench -- --list for names)
+npm run try-download # a real YouTube download, MP4 and MP3, with yt-dlp from vendor/bin or the system
 ```
 
 ### Building installers
@@ -264,6 +288,9 @@ npm run dist:mac     # macOS .dmg — run on a Mac
 npm run dist:linux   # Linux AppImage and .deb
 ```
 
+For YouTube downloads in a local Windows build, put `yt-dlp.exe` and `deno.exe` in `vendor/bin/`
+first (the workflow shows where to get them); they're packaged into `resources/bin`.
+
 Output goes to `dist/`. Each platform's installer must be built on that platform (bundled FFmpeg,
 7-Zip and sharp are platform-specific). The installers are not code-signed yet, so Windows
 SmartScreen and macOS Gatekeeper will warn on first launch.
@@ -278,12 +305,13 @@ src/
     detect.js          file-type detection from content (magic bytes) and extension
     index.js           runs one job: validation, scratch folder, collision handling
     options.js         quality presets and Advanced options (the UI is generated from this)
-    tools.js           finds FFmpeg, 7-Zip, Pandoc, LibreOffice, Calibre
+    tools.js           finds FFmpeg, 7-Zip, Pandoc, LibreOffice, Calibre, yt-dlp
     errors.js          turns raw failures into friendly messages
     run.js             runs external programs with cancel/timeout support
     worker.js          background process that runs conversions
     converters/        media, image, pdf, document, office, data, archive, ebook, subtitle, misc
-  main/                Electron main process: window, menus, settings, log, job runner, history
+  main/                Electron main process: window, menus, settings, log, job runner, history,
+                       download.js / downloadtools.js (YouTube links through yt-dlp)
 renderer/              the interface (plain HTML/CSS/JS, no build step)
 scripts/               smoke test, benchmark and README table generator
 tests/                 unit tests (node --test)
@@ -301,6 +329,7 @@ best converter first and fallbacks after it.
 
 ## Licences
 
-The app's own code is MIT. It bundles FFmpeg (GPL build), 7-Zip (LGPL) and MuPDF (AGPL-3.0), among
+The app's own code is MIT. It bundles FFmpeg (GPL build), 7-Zip (LGPL), MuPDF (AGPL-3.0), and on Windows
+yt-dlp (Unlicense) and Deno (MIT), among
 others. Distributing the app publicly means following those licences (for the AGPL and GPL that
 includes offering the source code).

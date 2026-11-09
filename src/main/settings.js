@@ -14,6 +14,10 @@ const DEFAULTS = {
   lastTargets: {}, // input format -> last chosen output
   notify: true,
   keepHistory: true, // remember finished conversions (History window)
+  downloadDir: '', // where links are downloaded to ('' = the Downloads folder)
+  downloadKind: 'mp4', // 'mp4' | 'mp3'
+  downloadVideoQuality: '1080',
+  downloadAudioQuality: '192',
   windowBounds: null,
 };
 
@@ -22,6 +26,9 @@ const ENUMS = {
   outputMode: ['source', 'custom'],
   conflict: ['rename', 'skip', 'overwrite'],
   preset: ['small', 'balanced', 'best'],
+  downloadKind: ['mp4', 'mp3'],
+  downloadVideoQuality: ['best', '2160', '1440', '1080', '720', '480'],
+  downloadAudioQuality: ['320', '192', '128'],
 };
 
 class Settings {
@@ -40,6 +47,7 @@ class Settings {
     for (const [k, allowed] of Object.entries(ENUMS)) if (!allowed.includes(d[k])) d[k] = DEFAULTS[k];
     for (const k of ['advanced', 'lastTargets']) if (!d[k] || typeof d[k] !== 'object' || Array.isArray(d[k])) d[k] = {};
     if (typeof d.outputDir !== 'string') d.outputDir = '';
+    if (typeof d.downloadDir !== 'string') d.downloadDir = '';
     return d;
   }
 

@@ -713,7 +713,7 @@
   }
 
   function renderToolsNote() {
-    const missing = meta.tools.filter((t) => !t.installed && t.key !== 'ffmpeg' && t.key !== 'sevenzip');
+    const missing = meta.tools.filter((t) => !t.installed && !['ffmpeg', 'sevenzip', 'ytdlp', 'deno'].includes(t.key));
     const note = $('#tools-note');
     note.hidden = !missing.length;
     note.textContent = '';
@@ -770,6 +770,7 @@
     ['Ctrl+O', 'Add files'], ['Ctrl+Shift+O', 'Add folder'], ['Ctrl+F', 'Choose format for all files'],
     ['Ctrl+Enter', 'Convert'], ['Ctrl+.', 'Cancel all'], ['Ctrl+A', 'Select all files in the list'],
     ['↑ / ↓', 'Move through the list'], ['Enter (on a file)', 'Choose that file\'s format'], ['Delete', 'Remove selected files from the list'],
+    ['Ctrl+D', 'Download from a YouTube link'], ['Ctrl+V (outside a text box)', 'Paste a YouTube link to download it'],
     ['Ctrl+Shift+L', 'Switch light/dark theme'], ['Ctrl+H', 'History of past conversions'], ['Ctrl+L', 'Details and log'], ['Ctrl + / Ctrl −', 'Make text bigger / smaller'], ['F1', 'Help'],
   ];
 
@@ -832,15 +833,21 @@
   function historyRow(e) {
     const names = e.inputs.map((x) => x.name);
     const name = names.length > 1 ? `${names[0]} + ${plural(names.length - 1, 'more file', 'more files')}` : names[0];
-    const status = { done: ['Converted', 'ok'], failed: ['Failed', 'bad'], skipped: ['Skipped', ''] }[e.status] || [e.status, ''];
-    const sizes = e.inputs[0].size != null && e.outputSize != null ? ` · ${bytes(e.inputs.reduce((t, x) => t + (x.size || 0), 0))} → ${bytes(e.outputSize)}` : '';
+    const link = e.source === 'link';
+    const status = { done: [link ? 'Downloaded' : 'Converted', 'ok'], failed: ['Failed', 'bad'], skipped: ['Skipped', ''] }[e.status] || [e.status, ''];
+    const sizes = e.inputs[0].size != null && e.outputSize != null ? ` · ${bytes(e.inputs.reduce((t, x) => t + (x.size || 0), 0))} → ${bytes(e.outputSize)}`
+      : e.outputSize != null ? ` · ${bytes(e.outputSize)}` : '';
     const btn = (label, tip, run, cls = '') => h(`button.btn.small${cls}`, { type: 'button', 'data-tip': tip, onclick: run }, label);
     const actions = [];
     if (e.status === 'done' && e.outputExists) {
       actions.push(btn('Open', 'Open the converted file', () => api.open(e.output)));
       actions.push(btn('Show', 'Show the converted file in its folder', () => api.reveal(e.output)));
     }
-    actions.push(btn('Convert again', 'Add the original back to the list with the same format', () => convertAgain(e)));
+    if (link) {
+      actions.push(btn('Download again', 'Download this link again', () => { $('#history-dialog').close(); openDownload({ url: e.inputs[0].path, kind: e.to, quality: e.quality }); }));
+    } else {
+      actions.push(btn('Convert again', 'Add the original back to the list with the same format', () => convertAgain(e)));
+    }
     const remove = h('button.icon-btn.small', { type: 'button', 'aria-label': `Remove ${name} from the history`, 'data-tip': 'Remove from history (no files are deleted)' }, icon('x'));
     remove.addEventListener('click', async () => { await api.history.remove([e.id]); renderHistory(); });
     const sub = e.status === 'failed' ? h('span.hist-sub.err', { text: `${e.fromLabel} → ${e.toLabel} · ${e.error || 'Failed'}` })
@@ -897,10 +904,245 @@
     toast('History cleared. Your files were not touched.', { kind: 'success', timeout: 3000 });
   }
 
+  // ---------- download from a link ----------
+  const downloads = new Map(); // id -> latest update, for this session
+  let dlKind = 'mp4';
+  let dlChecked = ''; // the last link text that was checked
+
+  const DL_ACTIVE = new Set(['queued', 'starting', 'downloading', 'finishing', 'updating']);
+
+  function renderDownloadForm() {
+    for (const b of $$('#dl-kind button')) b.setAttribute('aria-checked', String(b.dataset.kind === dlKind));
+    const list = dlKind === 'mp3' ? meta.download.audioQualities : meta.download.videoQualities;
+    const chosen = dlKind === 'mp3' ? settings.downloadAudioQuality : settings.downloadVideoQuality;
+    $('#dl-quality').replaceChildren(...list.map((q) => h('option', { value: q.id, selected: q.id === chosen }, q.label)));
+    const dir = settings.downloadDir || meta.download.defaultDir;
+    $('#dl-dir').textContent = dir;
+    $('#dl-dir').title = dir;
+  }
+
+  function setUrlMessage(text, bad = false) {
+    const msg = $('#dl-url-msg');
+    msg.textContent = text;
+    msg.classList.toggle('bad', bad);
+    $('#dl-url').setAttribute('aria-invalid', String(bad));
+  }
+
+  const URL_HELP = 'Copy the link from the address bar, or from the Share button under the video. Other video sites work too.';
+
+  async function checkUrl() {
+    const text = $('#dl-url').value.trim();
+    if (text === dlChecked) return;
+    dlChecked = text;
+    if (!text) { setUrlMessage(URL_HELP); return; }
+    const res = await api.download.check(text);
+    if (text !== $('#dl-url').value.trim()) return;
+    if (res.error) setUrlMessage(res.error, true);
+    else setUrlMessage(URL_HELP);
+  }
+
+  /** Opens the download window, optionally filled in. */
+  async function openDownload(prefill = {}) {
+    dlKind = prefill.kind || settings.downloadKind || 'mp4';
+    if (prefill.quality) settings[dlKind === 'mp3' ? 'downloadAudioQuality' : 'downloadVideoQuality'] = prefill.quality;
+    renderDownloadForm();
+    renderDownloads();
+    openDialog('#download-dialog');
+    const input = $('#dl-url');
+    if (prefill.url) {
+      input.value = prefill.url;
+    } else if (!input.value) {
+      // A link already copied? Fill it in.
+      const clip = await api.readClipboard();
+      const res = clip ? await api.download.check(clip) : { error: true };
+      if (!res.error) input.value = res.url;
+    }
+    dlChecked = null;
+    await checkUrl();
+    input.focus();
+    input.select();
+  }
+
+  async function startDownload(e) {
+    if (e) e.preventDefault();
+    const url = $('#dl-url').value.trim();
+    const quality = $('#dl-quality').value;
+    const res = await api.download.start({ url, kind: dlKind, quality });
+    if (res.error) {
+      setUrlMessage(res.error, true);
+      $('#dl-url').focus();
+      return;
+    }
+    settings.downloadKind = dlKind;
+    settings[dlKind === 'mp3' ? 'downloadAudioQuality' : 'downloadVideoQuality'] = quality;
+    $('#dl-url').value = '';
+    dlChecked = '';
+    setUrlMessage('Added. You can paste another link while this one downloads.');
+    $('#dl-url').focus();
+  }
+
+  function onDownloadUpdate(u) {
+    const prev = downloads.get(u.id) || {};
+    const next = { ...prev, ...u };
+    downloads.set(u.id, next);
+    if ($('#download-dialog').open) renderDownloads();
+    const name = next.title || 'The video';
+    if (u.state === 'done' && !prev.notified) {
+      next.notified = true;
+      if (!$('#download-dialog').open) toast(`Downloaded "${name}".`, { kind: 'success', timeout: 7000, action: { label: 'Open', run: () => api.open(next.output) } });
+      api.notify({ title: 'Download finished', body: `${name} was saved as ${next.kindLabel}.` });
+    } else if (u.state === 'failed' && !prev.notified) {
+      next.notified = true;
+      if (!$('#download-dialog').open) toast(`${name} couldn't be downloaded: ${u.error.message}`, { kind: 'error', timeout: 9000, action: { label: 'Details', run: () => openDownload() } });
+      api.notify({ title: 'Download failed', body: `${name}: ${u.error.message}` });
+    } else if (u.state === 'skipped' && !prev.notified) {
+      next.notified = true;
+      if (!$('#download-dialog').open) toast(`"${name}" was already downloaded, so it was skipped.`, { timeout: 6000 });
+    }
+  }
+
+  function downloadStatus(d) {
+    const pct = d.progress != null ? `${Math.floor(d.progress * 100)}%` : '';
+    switch (d.state) {
+      case 'queued': return 'Waiting for the download before it…';
+      case 'starting': return 'Getting the video details…';
+      case 'updating': return 'Updating the downloader, then trying again…';
+      case 'downloading': {
+        const bits = [pct];
+        if (d.speed) bits.push(`${bytes(Math.round(d.speed))}/s`);
+        if (d.eta != null && d.eta > 0) bits.push(`about ${duration(d.eta * 1000)} left`);
+        return `Downloading ${bits.join(' · ')}`;
+      }
+      case 'finishing': return d.kind === 'mp3' ? `Making the MP3… ${pct}` : 'Putting the video together…';
+      case 'done': return `Saved: ${d.output}`;
+      case 'skipped': return `Already downloaded: ${d.output}`;
+      case 'cancelled': return 'Cancelled';
+      default: return '';
+    }
+  }
+
+  // Rows are rebuilt only when a download changes state; progress just
+  // updates the text and bar, so buttons don't move under the pointer.
+  const dlRows = new Map(); // id -> { el, key, sub, fill, bar }
+  function renderDownloads() {
+    const list = [...downloads.values()].sort((a, b) => b.createdAt - a.createdAt);
+    for (const id of dlRows.keys()) if (!downloads.has(id)) dlRows.delete(id);
+    const els = list.map((d) => {
+      const key = `${d.state}|${d.title}`;
+      const row = dlRows.get(d.id);
+      if (row && row.key === key) {
+        if (d.state !== 'failed') row.sub.textContent = downloadStatus(d);
+        if (row.fill) {
+          const pct = Math.round((d.progress || 0) * 100);
+          row.fill.style.width = `${pct}%`;
+          row.bar.setAttribute('aria-valuenow', pct);
+        }
+        return row.el;
+      }
+      const built = downloadRow(d);
+      dlRows.set(d.id, { key, ...built });
+      return built.el;
+    });
+    const box = $('#dl-list');
+    if (els.length !== box.children.length || els.some((el, i) => box.children[i] !== el)) box.replaceChildren(...els);
+  }
+
+  function downloadRow(d) {
+    const active = DL_ACTIVE.has(d.state);
+    const btn = (label, tip, run, cls = '') => h(`button.btn.small${cls}`, { type: 'button', 'data-tip': tip, onclick: run }, label);
+    const actions = [];
+    if (active) actions.push(btn('Cancel', 'Stop this download', () => api.download.cancel(d.id), '.danger-ghost'));
+    if (d.state === 'done' || d.state === 'skipped') {
+      actions.push(btn('Open', `Open the ${d.kind.toUpperCase()}`, () => api.open(d.output)));
+      actions.push(btn('Show', 'Show it in its folder', () => api.reveal(d.output)));
+      actions.push(btn('Convert', 'Add it to the list to convert it to another format', async () => {
+        await addPaths([d.output]);
+        $('#download-dialog').close();
+        hideDone();
+        refresh();
+      }));
+    }
+    if (d.state === 'failed' || d.state === 'cancelled') {
+      actions.push(btn('Try again', 'Download this link again', () => api.download.start({ url: d.url, kind: d.kind, quality: d.quality })));
+    }
+    if (!active) {
+      const x = h('button.icon-btn.small', { type: 'button', 'aria-label': 'Remove from this list', 'data-tip': 'Remove from this list (the file is kept)' }, icon('x'));
+      x.addEventListener('click', () => { downloads.delete(d.id); renderDownloads(); });
+      actions.push(x);
+    }
+    const sub = d.state === 'failed'
+      ? h('span.dl-sub.err', {}, d.error.message, d.error.hint ? h('span.muted', { text: ` ${d.error.hint}` }) : null)
+      : h('span.dl-sub', { text: downloadStatus(d) });
+    const kind = d.kind === 'mp3' ? 'audio' : 'video';
+    let bar = null;
+    if (active) {
+      const pct = Math.round((d.progress || 0) * 100);
+      const fill = h('span');
+      fill.style.width = `${pct}%`; // set through the DOM: the page's security policy blocks inline styles
+      bar = h(`div.bar.small${d.state === 'starting' || d.state === 'updating' || d.state === 'queued' ? '.indeterminate' : ''}`, { role: 'progressbar', 'aria-label': 'Download progress', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct }, fill);
+    }
+    const el = h(`li.dl-item.${d.state}`, {},
+      icon(kind, `kind kind-${kind}`),
+      h('div.dl-main', {},
+        h('span.dl-title', { text: d.title || d.url, title: d.url }),
+        h('span.hist-sub', { text: `${d.site} → ${d.kindLabel}` }),
+        sub),
+      h('div.dl-actions', {}, ...actions),
+      bar);
+    return { el, sub, bar, fill: bar ? bar.firstChild : null };
+  }
+
+  async function updateDownloader() {
+    const btn = $('#dl-update');
+    btn.disabled = true;
+    btn.textContent = 'Updating…';
+    const res = await api.download.update();
+    btn.disabled = false;
+    btn.textContent = 'Update the downloader';
+    if (!res.canUpdate) toast('This copy of yt-dlp can\'t update itself. Update it the way you installed it (for example "pip install -U yt-dlp").', { kind: 'warn', timeout: 8000 });
+    else if (!res.ok) toast('Couldn\'t update the downloader. Check you\'re connected to the internet.', { kind: 'error', timeout: 6000 });
+    else if (res.after && res.after !== res.before) toast(`Downloader updated to version ${res.after}.`, { kind: 'success', timeout: 5000 });
+    else toast('The downloader is already up to date.', { kind: 'success', timeout: 4000 });
+  }
+
   // ---------- events ----------
+  let urlTimer = null;
   function bindEvents() {
     $('#add-files').addEventListener('click', async () => addPaths(await api.pickFiles()));
     $('#add-folder').addEventListener('click', async () => addPaths(await api.pickFolder()));
+    $('#add-link').addEventListener('click', () => openDownload());
+    $('#dl-form').addEventListener('submit', startDownload);
+    $('#dl-url').addEventListener('input', () => { clearTimeout(urlTimer); urlTimer = setTimeout(checkUrl, 250); });
+    $('#dl-paste').addEventListener('click', async () => {
+      const clip = await api.readClipboard();
+      if (!clip) { toast('Nothing to paste. Copy the video\'s link first.', { timeout: 4000 }); return; }
+      const res = await api.download.check(clip);
+      $('#dl-url').value = res.url || clip.trim();
+      await checkUrl();
+      $('#dl-url').focus();
+    });
+    for (const b of $$('#dl-kind button')) b.addEventListener('click', () => { dlKind = b.dataset.kind; renderDownloadForm(); });
+    $('#dl-kind').addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      dlKind = dlKind === 'mp4' ? 'mp3' : 'mp4';
+      renderDownloadForm();
+      $(`#dl-kind [data-kind="${dlKind}"]`).focus();
+    });
+    $('#dl-quality').addEventListener('change', (e) => { settings[dlKind === 'mp3' ? 'downloadAudioQuality' : 'downloadVideoQuality'] = e.target.value; });
+    $('#dl-dir-btn').addEventListener('click', async () => {
+      const dir = await api.download.pickFolder();
+      if (dir) { settings.downloadDir = dir; renderDownloadForm(); }
+    });
+    $('#dl-update').addEventListener('click', updateDownloader);
+    // Pasting a link anywhere outside a text box opens the download window.
+    document.addEventListener('paste', async (e) => {
+      if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+      const text = e.clipboardData && e.clipboardData.getData('text/plain');
+      if (!text) return;
+      e.preventDefault();
+      const res = await api.download.check(text);
+      if (!res.error) openDownload({ url: res.url });
+    });
     const dropTarget = $('#drop-target');
     dropTarget.addEventListener('click', async () => addPaths(await api.pickFiles()));
     dropTarget.addEventListener('keydown', async (e) => {
@@ -1002,6 +1244,7 @@
         case 'pick-format': openAllPicker(); break;
         case 'details': showDetails(null); break;
         case 'history': openHistory(); break;
+        case 'download': openDownload(); break;
         case 'help': switchTab('how'); openDialog('#help-dialog'); break;
         case 'tools': showToolsFor(null); break;
         default: break;
@@ -1010,6 +1253,16 @@
     api.onTheme((t) => { settings.theme = t; applyThemeButton(t); });
     api.onAddPaths(addPaths);
     api.onJobUpdate(onJobUpdate);
+    api.onDownloadUpdate(onDownloadUpdate);
+    api.onDownloadUpdating((on) => {
+      const btn = $('#dl-update');
+      btn.disabled = on;
+      btn.textContent = on ? 'Updating…' : 'Update the downloader';
+    });
+    api.onToolsChanged((list) => {
+      meta.tools = list;
+      if ($('#tools-dialog').open) renderTools();
+    });
     api.onHistoryChanged(() => {
       if ($('#history-dialog').open) renderHistory();
     });

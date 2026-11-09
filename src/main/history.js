@@ -69,9 +69,11 @@ class History {
   /**
    * Records a finished job.
    * @param {object} e { inputs: string[], from, fromLabel, category, to, toLabel, status, output?, error?, notes?, startedAt?, finishedAt? }
+   *   or, for a download, { link: { url, title, quality }, ...the same } instead of inputs
    */
   async add(e) {
-    const inputs = await Promise.all(e.inputs.map(async (file) => {
+    // Downloads have a web link instead of an input file.
+    const inputs = e.link ? [{ path: e.link.url, name: e.link.title || e.link.url, size: null, fp: null }] : await Promise.all(e.inputs.map(async (file) => {
       let size = null;
       try { size = fs.statSync(file).size; } catch {}
       return { path: file, name: path.basename(file), size, fp: await this.fingerprintOf(file) };
@@ -93,6 +95,8 @@ class History {
       outputSize,
       error: e.error || null,
       notes: e.notes && e.notes.length ? e.notes : undefined,
+      source: e.link ? 'link' : undefined,
+      quality: e.link && e.link.quality ? String(e.link.quality) : undefined,
     };
     const list = this.load();
     list.push(entry);

@@ -1,7 +1,7 @@
 {
   "name": "file-converter",
   "productName": "File Converter",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Desktop app that converts images, audio, video, documents, PDFs, spreadsheets, ebooks, archives and subtitles",
   "main": "src/main/main.js",
   "scripts": {
@@ -12,7 +12,8 @@
     "dist:win": "electron-builder --win",
     "dist:mac": "electron-builder --mac",
     "dist:linux": "electron-builder --linux",
-    "bench": "node scripts/bench.js"
+    "bench": "node scripts/bench.js",
+    "try-download": "node scripts/try-download.js"
   },
   "author": "Oj",
   "license": "MIT",
@@ -88,6 +89,16 @@
       "icon": "build/icon.png",
       "files": [
         "!node_modules/7zip-bin/{linux,mac}/**"
+      ],
+      "extraResources": [
+        {
+          "from": "vendor/bin",
+          "to": "bin",
+          "filter": [
+            "yt-dlp.exe",
+            "deno.exe"
+          ]
+        }
       ]
     },
     "nsis": {

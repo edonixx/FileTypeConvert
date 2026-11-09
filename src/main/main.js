@@ -2,11 +2,13 @@
 // between the interface and the background converter.
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, Notification, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu, Notification, screen, clipboard } = require('electron');
 const { Settings } = require('./settings');
 const { Logger } = require('./logger');
 const { JobRunner } = require('./jobs');
 const { History } = require('./history');
+const { Downloader, parseLink, siteLabel, VIDEO_QUALITIES, AUDIO_QUALITIES, KINDS } = require('./download');
+const { findDownloadTools } = require('./downloadtools');
 const { describe } = require('./files');
 const { printToPdf } = require('./printpdf');
 const { detectTools, TOOL_INFO } = require('../engine/tools');
@@ -23,15 +25,34 @@ let logger;
 let tools = {};
 let runner;
 let history;
+let downloader;
+let downloadTools = null; // a promise of { ytdlp, canUpdate, jsRuntime, ytdlpVersion }
 const jobInfo = new Map(); // job id -> { inputs, to, startedAt } for the history
 
 const toolsForEngine = () => ({ ...tools, electron: true });
 
 async function refreshTools() {
-  tools = await detectTools();
+  tools = { ...tools, ...(await detectTools()) };
   logger.log('tools', Object.fromEntries(Object.entries(tools).map(([k, v]) => [k, v || 'missing'])));
   if (runner) runner.refreshTools();
   return toolStatus();
+}
+
+// yt-dlp and Deno are checked in the background, because starting them can
+// take a few seconds and the window shouldn't wait for that.
+function refreshDownloadTools() {
+  const bundledDir = app.isPackaged ? path.join(process.resourcesPath, 'bin') : path.join(ROOT, 'vendor', 'bin');
+  downloadTools = findDownloadTools({ bundledDir, dataDir: app.getPath('userData'), log: (...a) => logger.log(...a) }).then((d) => {
+    tools.ytdlp = d.ytdlp;
+    tools.deno = d.jsRuntime ? d.jsRuntime.path : null;
+    logger.log(`downloads: yt-dlp ${d.ytdlp ? `${d.ytdlpVersion} at ${d.ytdlp}` : 'missing'}, JavaScript runtime ${d.jsRuntime ? `${d.jsRuntime.name} at ${d.jsRuntime.path}` : 'missing'}`);
+    send('tools:changed', toolStatus());
+    return d;
+  }, (e) => {
+    logger.log(`downloads: ${e.message}`);
+    return { ytdlp: null, canUpdate: false, jsRuntime: null, ytdlpVersion: null };
+  });
+  return downloadTools;
 }
 
 function toolStatus() {
@@ -96,17 +117,18 @@ function createWindow() {
   win.on('resize', saveBounds);
   win.on('move', saveBounds);
   win.on('close', (e) => {
-    if (runner.busy) {
+    if (runner.busy || downloader.busy) {
       const choice = dialog.showMessageBoxSync(win, {
         type: 'question',
         buttons: ['Keep converting', 'Stop and quit'],
         defaultId: 0,
         cancelId: 0,
-        message: 'Files are still being converted.',
+        message: runner.busy ? 'Files are still being converted.' : 'A video is still downloading.',
         detail: 'If you quit now, the files in progress will be stopped. Finished files are kept.',
       });
       if (choice === 0) { e.preventDefault(); return; }
       runner.cancel();
+      downloader.cancel();
     }
     settings.save();
     history.save();
@@ -127,6 +149,7 @@ function buildMenu() {
       submenu: [
         { label: 'Add Files…', accelerator: 'CmdOrCtrl+O', click: cmd('add-files') },
         { label: 'Add Folder…', accelerator: 'CmdOrCtrl+Shift+O', click: cmd('add-folder') },
+        { label: 'Download from a Link (YouTube)…', accelerator: 'CmdOrCtrl+D', click: cmd('download') },
         { type: 'separator' },
         { label: 'Convert', accelerator: 'CmdOrCtrl+Enter', click: cmd('convert') },
         { label: 'Cancel All', accelerator: 'CmdOrCtrl+.', click: cmd('cancel') },
@@ -201,6 +224,12 @@ function registerIpc() {
     tools: toolStatus(),
     formats: formatSummary(),
     logFile: logger.file,
+    download: {
+      kinds: KINDS,
+      videoQualities: Object.entries(VIDEO_QUALITIES).map(([id, q]) => ({ id, label: q.label })).reverse(),
+      audioQualities: Object.entries(AUDIO_QUALITIES).map(([id, q]) => ({ id, label: q.label })).reverse(),
+      defaultDir: app.getPath('downloads'),
+    },
   }));
 
   ipcMain.handle('files:describe', (_e, paths) => describe(paths.filter((p) => typeof p === 'string' && p), toolsForEngine()));
@@ -229,7 +258,44 @@ function registerIpc() {
     return out;
   });
 
-  ipcMain.handle('tools:recheck', async () => ({ tools: await refreshTools(), formats: formatSummary() }));
+  ipcMain.handle('tools:recheck', async () => {
+    await Promise.all([refreshTools(), refreshDownloadTools()]);
+    return { tools: toolStatus(), formats: formatSummary() };
+  });
+
+  ipcMain.handle('clipboard:text', async () => String((await clipboard.readText()) || '').slice(0, 4000));
+  ipcMain.handle('download:check', (_e, text) => parseLink(text));
+  ipcMain.handle('download:start', (_e, d) => {
+    if (!d || typeof d !== 'object') return { error: 'Nothing to download.' };
+    const parsed = parseLink(d.url);
+    if (parsed.error) return parsed;
+    const outDir = settings.get('downloadDir') || app.getPath('downloads');
+    const kind = KINDS[d.kind] ? d.kind : 'mp4';
+    const quality = String(d.quality || '');
+    settings.set({ downloadKind: kind, [kind === 'mp3' ? 'downloadAudioQuality' : 'downloadVideoQuality']: quality });
+    try {
+      return { id: downloader.add({ url: parsed.url, kind, quality, outDir, conflict: settings.get('conflict') }) };
+    } catch (e) {
+      return { error: e.message };
+    }
+  });
+  ipcMain.handle('download:cancel', (_e, id) => downloader.cancel(typeof id === 'string' ? id : undefined));
+  ipcMain.handle('download:update', async () => {
+    const before = (await downloadTools).ytdlpVersion;
+    const ok = await downloader.update();
+    const after = ok ? (await refreshDownloadTools()).ytdlpVersion : before;
+    return { ok, before, after, canUpdate: (await downloadTools).canUpdate };
+  });
+  ipcMain.handle('dialog:download-dir', async () => {
+    const res = await dialog.showOpenDialog(win, {
+      title: 'Choose where to save downloads',
+      defaultPath: settings.get('downloadDir') || app.getPath('downloads'),
+      properties: ['openDirectory', 'createDirectory', 'promptToCreate'],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    settings.set({ downloadDir: res.filePaths[0] });
+    return res.filePaths[0];
+  });
 
   ipcMain.handle('jobs:start', (_e, jobs) => {
     for (const j of jobs) jobInfo.set(String(j.id), { inputs: j.inputs && j.inputs.length ? j.inputs : [j.input], to: j.to, startedAt: null });
@@ -300,6 +366,25 @@ function recordHistory(u) {
   }).then(() => send('history:changed'), (e) => logger.log(`history: ${e.message}`));
 }
 
+// Adds finished downloads to the history, like conversions.
+function recordDownload(u) {
+  if (!['done', 'skipped', 'failed'].includes(u.state) || !settings.get('keepHistory')) return;
+  const kind = KINDS[u.kind];
+  history.add({
+    link: { url: u.url, title: u.title, quality: u.quality },
+    from: 'link',
+    fromLabel: siteLabel(u.url),
+    category: kind.category,
+    to: u.kind,
+    toLabel: kind.label,
+    status: u.state,
+    output: u.output,
+    error: u.error ? u.error.message : null,
+    startedAt: u.startedAt,
+    finishedAt: u.finishedAt || Date.now(),
+  }).then(() => send('history:changed'), (e) => logger.log(`history: ${e.message}`));
+}
+
 // Files passed on the command line (e.g. "Open with File Converter"),
 // ignoring flags and, when run from source, the app's own folder.
 function pathsFromArgv(argv) {
@@ -337,6 +422,19 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
     history = new History(dataDir);
+    refreshDownloadTools();
+    downloader = new Downloader({
+      getTools: async () => {
+        const d = await downloadTools;
+        return { ytdlp: d.ytdlp, canUpdate: d.canUpdate, jsRuntime: d.jsRuntime, ffmpeg: tools.ffmpeg };
+      },
+      log: (...a) => logger.log(...a),
+    });
+    downloader.on('update', (u) => {
+      send('download:update', u);
+      recordDownload(u);
+    });
+    downloader.on('updating', (on) => send('download:updating', on));
     runner.on('update', (u) => {
       send('job:update', u);
       recordHistory(u);
@@ -346,7 +444,26 @@ if (!app.requestSingleInstanceLock()) {
     createWindow();
     nativeTheme.on('updated', () => send('theme-updated', nativeTheme.shouldUseDarkColors));
 
-    // Files passed on the command line (e.g. "Open with File Converter").
+    // Adds finished downloads to the history, like conversions.
+function recordDownload(u) {
+  if (!['done', 'skipped', 'failed'].includes(u.state) || !settings.get('keepHistory')) return;
+  const kind = KINDS[u.kind];
+  history.add({
+    link: { url: u.url, title: u.title, quality: u.quality },
+    from: 'link',
+    fromLabel: siteLabel(u.url),
+    category: kind.category,
+    to: u.kind,
+    toLabel: kind.label,
+    status: u.state,
+    output: u.output,
+    error: u.error ? u.error.message : null,
+    startedAt: u.startedAt,
+    finishedAt: u.finishedAt || Date.now(),
+  }).then(() => send('history:changed'), (e) => logger.log(`history: ${e.message}`));
+}
+
+// Files passed on the command line (e.g. "Open with File Converter").
     const initial = pathsFromArgv(process.argv);
     if (initial.length) win.webContents.once('did-finish-load', () => send('add-paths', initial));
 
@@ -357,6 +474,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.on('window-all-closed', () => {
     if (runner) runner.dispose();
+    if (downloader) downloader.dispose();
     if (history) history.save();
     if (process.platform !== 'darwin') app.quit();
   });

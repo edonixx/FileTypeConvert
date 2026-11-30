@@ -13,7 +13,10 @@
   <header class="topbar">
     <div class="brand">
       <img class="logo" src="assets/logo.svg" alt="" width="26" height="26">
-      <h1>File Converter</h1>
+      <div class="brand-text">
+        <h1>File Converter</h1>
+        <span class="tagline">Everything stays on your computer</span>
+      </div>
     </div>
     <div class="topbar-actions">
       <button id="theme-btn" class="icon-btn" type="button" data-tip="Theme: match system (Ctrl+Shift+L)"><span class="ico" data-icon="theme-system"></span><span class="sr-only">Change theme</span></button>
@@ -69,52 +72,60 @@
     </section>
 
     <aside class="side" aria-label="Conversion settings">
-      <!-- Step 2: format and quality -->
-      <section class="panel card" aria-labelledby="step2-title">
-        <h2 id="step2-title"><span class="step" aria-hidden="true">2</span> Choose format</h2>
-        <label class="field-label" for="all-format">Convert all files to</label>
-        <button id="all-format" class="format-btn wide" type="button" aria-haspopup="listbox" disabled data-tip="Pick one format for every file (Ctrl+F). You can also pick per file in the list.">
-          <span class="fmt-text">Add files first</span><span class="ico" data-icon="chevron"></span>
-        </button>
-        <p id="all-hint" class="hint">Only formats that work for your files are shown.</p>
-        <label id="combine-wrap" class="check" hidden data-tip="Merge all the files into a single PDF or archive, in list order.">
-          <input type="checkbox" id="combine"> <span id="combine-label">Combine into one file</span>
-        </label>
+      <!-- Settings scroll on their own; the Convert bar below never covers them. -->
+      <div class="side-scroll" id="side-scroll">
+        <!-- Step 2: format and quality -->
+        <section class="panel card" aria-labelledby="step2-title">
+          <h2 id="step2-title"><span class="step" aria-hidden="true">2</span> Choose format</h2>
+          <label class="field-label" for="all-format">Convert all files to</label>
+          <button id="all-format" class="format-btn wide" type="button" aria-haspopup="listbox" disabled data-tip="Pick one format for every file (Ctrl+F). You can also pick per file in the list.">
+            <span class="fmt-text">Add files first</span><span class="ico" data-icon="chevron"></span>
+          </button>
+          <p id="all-hint" class="hint">Only formats that work for your files are shown.</p>
+          <label id="combine-wrap" class="check" hidden data-tip="Merge all the files into a single PDF or archive, in list order.">
+            <input type="checkbox" id="combine"> <span id="combine-label">Combine into one file</span>
+          </label>
 
-        <div class="field-label" id="quality-label">Quality</div>
-        <div class="segmented" role="radiogroup" aria-labelledby="quality-label" id="preset">
-          <button type="button" role="radio" data-preset="small" data-tip="Smaller files, slightly lower quality">Smaller file</button>
-          <button type="button" role="radio" data-preset="balanced" data-tip="Good quality at a sensible size (recommended)">Balanced</button>
-          <button type="button" role="radio" data-preset="best" data-tip="Highest quality, bigger files">Best quality</button>
-        </div>
-        <p id="preset-note" class="hint" hidden>Using your custom Advanced settings. <button class="link-btn" id="reset-adv" type="button">Reset</button></p>
-
-        <details id="advanced" class="advanced">
-          <summary>Advanced options</summary>
-          <div id="adv-fields"></div>
-        </details>
-      </section>
-
-      <!-- Step 3: where and go -->
-      <section class="panel card" aria-labelledby="step3-title">
-        <h2 id="step3-title"><span class="step" aria-hidden="true">3</span> Convert</h2>
-        <fieldset class="radio-group">
-          <legend class="field-label">Save converted files</legend>
-          <label class="radio"><input type="radio" name="out-mode" value="source"> Next to the original files</label>
-          <label class="radio"><input type="radio" name="out-mode" value="custom"> In a folder I choose</label>
-          <div class="out-dir" id="out-dir-row" hidden>
-            <span id="out-dir" class="path" title=""></span>
-            <button id="out-dir-btn" class="btn small" type="button">Change…</button>
+          <div class="field-label" id="quality-label">Quality</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="quality-label" id="preset">
+            <button type="button" role="radio" data-preset="small" data-tip="Smaller files, slightly lower quality">Smaller file</button>
+            <button type="button" role="radio" data-preset="balanced" data-tip="Good quality at a sensible size (recommended)">Balanced</button>
+            <button type="button" role="radio" data-preset="best" data-tip="Highest quality, bigger files">Best quality</button>
           </div>
-        </fieldset>
+          <p id="preset-note" class="hint" hidden>Using your custom Advanced settings. <button class="link-btn" id="reset-adv" type="button">Reset</button></p>
 
-        <label class="field-label" for="conflict">If a file with the same name exists</label>
-        <select id="conflict" class="select" data-tip="What to do when the converted file's name is already taken. Your original files are never replaced.">
-          <option value="rename">Keep both (add a number)</option>
-          <option value="skip">Skip that file</option>
-          <option value="overwrite">Replace the old file</option>
-        </select>
+          <details id="advanced" class="advanced">
+            <summary><span class="ico" data-icon="sliders" aria-hidden="true"></span><span class="adv-title">Advanced options</span><span class="ico adv-chev" data-icon="chevron" aria-hidden="true"></span></summary>
+            <div id="adv-fields" class="adv-fields"></div>
+          </details>
+        </section>
 
+        <!-- Step 3: where to save -->
+        <section class="panel card" aria-labelledby="step3-title">
+          <h2 id="step3-title"><span class="step" aria-hidden="true">3</span> Save to</h2>
+          <fieldset class="radio-group">
+            <legend class="sr-only">Save converted files</legend>
+            <div class="choice-list">
+              <label class="radio choice"><input type="radio" name="out-mode" value="source"> <span>Next to the originals</span></label>
+              <label class="radio choice"><input type="radio" name="out-mode" value="custom"> <span>A folder I choose</span></label>
+            </div>
+            <div class="out-dir" id="out-dir-row" hidden>
+              <span id="out-dir" class="path" title=""></span>
+              <button id="out-dir-btn" class="btn small" type="button">Change…</button>
+            </div>
+          </fieldset>
+
+          <label class="field-label" for="conflict">If a file with the same name exists</label>
+          <select id="conflict" class="select" data-tip="What to do when the converted file's name is already taken. Your original files are never replaced.">
+            <option value="rename">Keep both (add a number)</option>
+            <option value="skip">Skip that file</option>
+            <option value="overwrite">Replace the old file</option>
+          </select>
+        </section>
+      </div>
+
+      <!-- Convert: always in view, under the settings rather than on top of them -->
+      <section class="panel action-bar" aria-label="Convert">
         <button id="convert-btn" class="btn primary big" type="button" disabled data-tip="Start converting (Ctrl+Enter)">Convert</button>
 
         <div id="progress-box" class="progress-box" hidden aria-live="polite">

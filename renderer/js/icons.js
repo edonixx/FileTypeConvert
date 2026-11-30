@@ -8,6 +8,7 @@ window.ICONS = (() => {
     'folder-open': s('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v1"/><path d="M3 19l2.5-7h16L19 19z"/>'),
     upload: s('<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>'),
     chevron: s('<path d="M6 9l6 6 6-6"/>'),
+    sliders: s('<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'),
     search: s('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>'),
     x: s('<path d="M18 6 6 18M6 6l12 12"/>'),
     check: s('<path d="M20 6 9 17l-5-5"/>'),

@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>File Converter</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#convert-btn">Skip to Convert</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <img class="logo" src="assets/logo.svg" alt="" width="26" height="26">
+      <div class="brand-text">
+        <h1>File Converter</h1>
+        <span class="tagline">Everything stays on your computer</span>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button id="theme-btn" class="icon-btn" type="button" data-tip="Theme: match system (Ctrl+Shift+L)"><span class="ico" data-icon="theme-system"></span><span class="sr-only">Change theme</span></button>
+      <button id="history-btn" class="icon-btn" type="button" data-tip="History of past conversions (Ctrl+H)"><span class="ico" data-icon="history"></span><span class="sr-only">History</span></button>
+      <button id="details-btn" class="icon-btn" type="button" data-tip="Details and log (Ctrl+L)"><span class="ico" data-icon="log"></span><span class="sr-only">Details and log</span></button>
+      <button id="help-btn" class="icon-btn" type="button" data-tip="Help and supported formats (F1)"><span class="ico" data-icon="help"></span><span class="sr-only">Help</span></button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Step 1: files -->
+    <section class="panel queue-panel" aria-labelledby="step1-title">
+      <div class="panel-head">
+        <h2 id="step1-title"><span class="step" aria-hidden="true">1</span> Add files</h2>
+        <div class="head-actions">
+          <button id="add-files" class="btn" type="button" data-tip="Add files (Ctrl+O)"><span class="ico" data-icon="plus"></span>Add files</button>
+          <button id="add-folder" class="btn" type="button" data-tip="Add every file in a folder (Ctrl+Shift+O)"><span class="ico" data-icon="folder"></span>Add folder</button>
+          <button id="add-link" class="btn" type="button" data-tip="Paste a YouTube link and save it as an MP4 video or MP3 audio (Ctrl+D)"><span class="ico" data-icon="link"></span>From a link</button>
+          <button id="clear-btn" class="btn ghost" type="button" data-tip="Remove all files from the list (your files aren't touched)" hidden>Clear list</button>
+        </div>
+      </div>
+
+      <div id="empty" class="empty">
+        <div class="drop-target" id="drop-target" tabindex="0" role="button" aria-describedby="empty-sub">
+          <span class="ico big" data-icon="upload" aria-hidden="true"></span>
+          <p class="empty-title">Drop files or folders here</p>
+          <p class="empty-sub" id="empty-sub">or click to choose files. Your originals are never changed.</p>
+          <p class="empty-sub">Have a YouTube link? Paste it here (Ctrl+V) to save it as MP4 or MP3.</p>
+          <ul class="kinds" aria-label="Supported kinds of files">
+            <li>Images</li><li>Audio</li><li>Video</li><li>Documents</li><li>PDF</li><li>Spreadsheets &amp; data</li><li>Slides</li><li>Ebooks</li><li>Archives</li><li>Subtitles</li>
+          </ul>
+        </div>
+      </div>
+
+      <div id="queue-wrap" class="queue-wrap" hidden>
+        <div class="queue" id="queue" role="table" aria-label="Files to convert" aria-rowcount="0">
+          <div class="qrow qhead" role="row">
+            <span role="columnheader" class="c-name">Name</span>
+            <span role="columnheader" class="c-type">Type</span>
+            <span role="columnheader" class="c-size">Size</span>
+            <span role="columnheader" class="c-target">Convert to</span>
+            <span role="columnheader" class="c-status">Status</span>
+            <span role="columnheader" class="c-actions"><span class="sr-only">Actions</span></span>
+          </div>
+          <div id="rows" role="rowgroup"></div>
+        </div>
+      </div>
+
+      <div class="panel-foot">
+        <span id="summary" class="muted" aria-live="polite"></span>
+        <button id="tools-note" class="link-btn" type="button" hidden></button>
+      </div>
+    </section>
+
+    <aside class="side" aria-label="Conversion settings">
+      <!-- Settings scroll on their own; the Convert bar below never covers them. -->
+      <div class="side-scroll" id="side-scroll">
+        <!-- Step 2: format and quality -->
+        <section class="panel card" aria-labelledby="step2-title">
+          <h2 id="step2-title"><span class="step" aria-hidden="true">2</span> Choose format</h2>
+          <label class="field-label" for="all-format">Convert all files to</label>
+          <button id="all-format" class="format-btn wide" type="button" aria-haspopup="listbox" disabled data-tip="Pick one format for every file (Ctrl+F). You can also pick per file in the list.">
+            <span class="fmt-text">Add files first</span><span class="ico" data-icon="chevron"></span>
+          </button>
+          <p id="all-hint" class="hint">Only formats that work for your files are shown.</p>
+          <label id="combine-wrap" class="check" hidden data-tip="Merge all the files into a single PDF or archive, in list order.">
+            <input type="checkbox" id="combine"> <span id="combine-label">Combine into one file</span>
+          </label>
+
+          <div class="field-label" id="quality-label">Quality</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="quality-label" id="preset">
+            <button type="button" role="radio" data-preset="small" data-tip="Smaller files, slightly lower quality">Smaller file</button>
+            <button type="button" role="radio" data-preset="balanced" data-tip="Good quality at a sensible size (recommended)">Balanced</button>
+            <button type="button" role="radio" data-preset="best" data-tip="Highest quality, bigger files">Best quality</button>
+          </div>
+          <p id="preset-note" class="hint" hidden>Using your custom Advanced settings. <button class="link-btn" id="reset-adv" type="button">Reset</button></p>
+
+          <details id="advanced" class="advanced">
+            <summary><span class="ico" data-icon="sliders" aria-hidden="true"></span><span class="adv-title">Advanced options</span><span class="ico adv-chev" data-icon="chevron" aria-hidden="true"></span></summary>
+            <div id="adv-fields" class="adv-fields"></div>
+          </details>
+        </section>
+
+        <!-- Step 3: where to save -->
+        <section class="panel card" aria-labelledby="step3-title">
+          <h2 id="step3-title"><span class="step" aria-hidden="true">3</span> Save to</h2>
+          <fieldset class="radio-group">
+            <legend class="sr-only">Save converted files</legend>
+            <div class="choice-list">
+              <label class="radio choice"><input type="radio" name="out-mode" value="source"> <span>Next to the originals</span></label>
+              <label class="radio choice"><input type="radio" name="out-mode" value="custom"> <span>A folder I choose</span></label>
+            </div>
+            <div class="out-dir" id="out-dir-row" hidden>
+              <span id="out-dir" class="path" title=""></span>
+              <button id="out-dir-btn" class="btn small" type="button">Change…</button>
+            </div>
+          </fieldset>
+
+          <label class="field-label" for="conflict">If a file with the same name exists</label>
+          <select id="conflict" class="select" data-tip="What to do when the converted file's name is already taken. Your original files are never replaced.">
+            <option value="rename">Keep both (add a number)</option>
+            <option value="skip">Skip that file</option>
+            <option value="overwrite">Replace the old file</option>
+          </select>
+        </section>
+      </div>
+
+      <!-- Convert: always in view, under the settings rather than on top of them -->
+      <section class="panel action-bar" aria-label="Convert">
+        <button id="convert-btn" class="btn primary big" type="button" disabled data-tip="Start converting (Ctrl+Enter)">Convert</button>
+
+        <div id="progress-box" class="progress-box" hidden aria-live="polite">
+          <div class="bar" role="progressbar" aria-label="Overall progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+          <div class="progress-text"><span id="progress-text"></span><span id="eta" class="muted"></span></div>
+          <button id="cancel-btn" class="btn danger-ghost" type="button" data-tip="Stop all conversions (Ctrl+.)">Cancel</button>
+        </div>
+
+        <div id="done-box" class="done-box" hidden role="status">
+          <span class="ico" data-icon="check-circle" aria-hidden="true"></span>
+          <div>
+            <strong id="done-title">All done</strong>
+            <div id="done-sub" class="muted"></div>
+          </div>
+          <button id="open-output" class="btn" type="button">Open output folder</button>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <div id="drag-overlay" class="drag-overlay" hidden aria-hidden="true">
+    <div><span class="ico big" data-icon="upload"></span><p>Drop to add</p></div>
+  </div>
+
+  <!-- Format picker popover (shared by the per-file and "all files" buttons) -->
+  <div id="picker" class="picker" hidden role="dialog" aria-label="Choose output format">
+    <div class="picker-search">
+      <span class="ico" data-icon="search" aria-hidden="true"></span>
+      <input id="picker-input" type="search" placeholder="Search formats (e.g. pdf, mp3, smaller)" autocomplete="off" spellcheck="false" aria-controls="picker-list" aria-label="Search formats">
+    </div>
+    <div id="picker-list" class="picker-list" role="listbox"></div>
+    <div id="picker-foot" class="picker-foot muted"></div>
+  </div>
+
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <div id="sr-status" class="sr-only" aria-live="polite"></div>
+
+  <!-- Dialogs -->
+  <dialog id="help-dialog" class="dialog wide" aria-labelledby="help-title">
+    <div class="dialog-head">
+      <h2 id="help-title">Help</h2>
+      <button class="icon-btn" data-close type="button"><span class="ico" data-icon="x"></span><span class="sr-only">Close</span></button>
+    </div>
+    <div class="tabs" role="tablist">
+      <button role="tab" aria-selected="true" data-tab="how" type="button">How to use</button>
+      <button role="tab" aria-selected="false" data-tab="formats" type="button">Supported formats</button>
+      <button role="tab" aria-selected="false" data-tab="keys" type="button">Keyboard shortcuts</button>
+      <button role="tab" aria-selected="false" data-tab="about" type="button">About</button>
+    </div>
+    <div class="dialog-body">
+      <section data-panel="how">
+        <ol class="steps">
+          <li><strong>Add files.</strong> Drag files or whole folders into the window, or use <em>Add files</em> / <em>Add folder</em>.</li>
+          <li><strong>Choose a format.</strong> Pick one format for everything with <em>Convert all files to</em>, or click the format next to any file to choose just for that file. Only formats that work for each file are listed, grouped by kind. Type to search.</li>
+          <li><strong>Convert.</strong> Pick where to save, then press <em>Convert</em>. You can keep using the app while it works, and cancel at any time.</li>
+        </ol>
+        <h3>Good to know</h3>
+        <ul>
+          <li>Your original files are never changed or deleted. Converted files are saved as new files.</li>
+          <li><em>Quality</em> controls the size/quality trade-off. <em>Advanced options</em> lets you set exact values (image size, audio bitrate, video resolution, PDF resolution and more).</li>
+          <li><em>Combine into one file</em> appears when several files are going to PDF or an archive: it merges them into one, in list order. Use it to merge PDFs or turn photos into a single PDF.</li>
+          <li>If something fails, click <em>Why?</em> next to the file for an explanation, or open <em>Details</em> for the technical log.</li>
+          <li><em>From a link</em> (Ctrl+D) saves a YouTube video as an MP4 video or MP3 audio file. Copy the video's link, then paste it into the window. Only download videos you made yourself or have permission to use.</li>
+          <li><em>History</em> (the clock button) lists everything you've converted, so you can open a result again, convert a file again, or see that you already did. Files converted before are marked <em>Converted before</em> in the list.</li>
+        </ul>
+      </section>
+      <section data-panel="formats" hidden>
+        <p class="muted">What each type of file can be converted to. Greyed-out formats need a free extra program; see <button class="link-btn" data-open-tools type="button">extra programs</button>. Every file can also be compressed (ZIP, 7z, TAR.GZ) or Base64-encoded.</p>
+        <div id="format-matrix"></div>
+      </section>
+      <section data-panel="keys" hidden>
+        <table class="keys">
+          <tbody id="keys-body"></tbody>
+        </table>
+      </section>
+      <section data-panel="about" hidden>
+        <p><strong>File Converter</strong> <span id="about-version"></span></p>
+        <p>Converts images, audio, video, documents, PDFs, spreadsheets and data, slides, ebooks, archives and subtitles, all on your computer. Nothing is uploaded.</p>
+        <p class="muted">Built with Electron, FFmpeg, sharp/libvips, MuPDF, pdf-lib, ExcelJS, 7-Zip and others. Optional: Pandoc, LibreOffice and Calibre.</p>
+        <p class="muted" id="about-log"></p>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog id="history-dialog" class="dialog wide" aria-labelledby="history-title">
+    <div class="dialog-head">
+      <h2 id="history-title">History</h2>
+      <button class="icon-btn" data-close type="button"><span class="ico" data-icon="x"></span><span class="sr-only">Close</span></button>
+    </div>
+    <div class="history-tools">
+      <div class="picker-search history-search">
+        <span class="ico" data-icon="search" aria-hidden="true"></span>
+        <input id="history-q" type="search" placeholder="Search by file name, folder or format" autocomplete="off" spellcheck="false" aria-label="Search history">
+      </div>
+      <select id="history-status" class="select" aria-label="Show">
+        <option value="all">All</option>
+        <option value="done">Converted</option>
+        <option value="failed">Failed</option>
+        <option value="skipped">Skipped</option>
+      </select>
+    </div>
+    <div class="dialog-body history-body">
+      <p id="history-count" class="muted" aria-live="polite"></p>
+      <ul id="history-list" class="history-list"></ul>
+      <button id="history-more" class="btn small" type="button" hidden>Show more</button>
+    </div>
+    <div class="dialog-foot history-foot">
+      <label class="check" data-tip="Your history stays on this computer. Turn this off to stop recording new conversions."><input type="checkbox" id="history-keep"> Keep a history</label>
+      <span class="spacer"></span>
+      <button id="history-clear" class="btn danger-ghost" type="button">Clear history</button>
+      <button class="btn primary" data-close type="button">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="download-dialog" class="dialog" aria-labelledby="download-title">
+    <div class="dialog-head">
+      <h2 id="download-title">Download from a link</h2>
+      <button class="icon-btn" data-close type="button"><span class="ico" data-icon="x"></span><span class="sr-only">Close</span></button>
+    </div>
+    <div class="dialog-body">
+      <form id="dl-form" class="dl-form" novalidate>
+        <label class="field-label" for="dl-url">YouTube link</label>
+        <div class="dl-url-row">
+          <input id="dl-url" class="input" type="url" placeholder="https://www.youtube.com/watch?v=…" autocomplete="off" spellcheck="false" aria-describedby="dl-url-msg">
+          <button id="dl-paste" class="btn" type="button" data-tip="Paste the link you copied"><span class="ico" data-icon="paste"></span>Paste</button>
+        </div>
+        <p id="dl-url-msg" class="hint">Copy the link from the address bar, or from the Share button under the video. Other video sites work too.</p>
+
+        <div class="dl-grid">
+          <div>
+            <div class="field-label" id="dl-kind-label">Save as</div>
+            <div class="segmented two" role="radiogroup" aria-labelledby="dl-kind-label" id="dl-kind">
+              <button type="button" role="radio" data-kind="mp4"><span class="ico" data-icon="video"></span>MP4 video</button>
+              <button type="button" role="radio" data-kind="mp3"><span class="ico" data-icon="audio"></span>MP3 audio</button>
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="dl-quality">Quality</label>
+            <select id="dl-quality" class="select"></select>
+          </div>
+        </div>
+
+        <div class="field-label">Save to</div>
+        <div class="out-dir dl-dir">
+          <span id="dl-dir" class="path" title=""></span>
+          <button id="dl-dir-btn" class="btn small" type="button">Change…</button>
+        </div>
+
+        <label class="field-label" for="dl-browser">Use sign-in from</label>
+        <select id="dl-browser" class="select" aria-describedby="dl-browser-hint"></select>
+        <p id="dl-browser-hint" class="hint">When YouTube asks you to sign in, the app uses your browser's YouTube sign-in. It stays on this computer and is only sent to YouTube.</p>
+
+        <button id="dl-start" class="btn primary big" type="submit"><span class="ico" data-icon="download"></span>Download</button>
+      </form>
+
+      <p class="dl-rights"><span class="ico" data-icon="info" aria-hidden="true"></span><span>Only download videos you made yourself or have permission to use (for example, ones with a Creative Commons licence). Respect creators' rights and YouTube's terms.</span></p>
+
+      <ul id="dl-list" class="dl-list" aria-live="polite"></ul>
+
+    </div>
+    <div class="dialog-foot">
+      <button id="dl-update" class="link-btn" type="button" data-tip="YouTube changes often. If downloads stop working, this gets the newest version of the downloader.">Update the downloader</button>
+      <span class="spacer"></span>
+      <button class="btn" data-close type="button">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="details-dialog" class="dialog wide" aria-labelledby="details-title">
+    <div class="dialog-head">
+      <h2 id="details-title">Details</h2>
+      <button class="icon-btn" data-close type="button"><span class="ico" data-icon="x"></span><span class="sr-only">Close</span></button>
+    </div>
+    <div class="dialog-body">
+      <div id="details-file" class="error-card" hidden>
+        <h3 id="details-file-name"></h3>
+        <p id="details-message" class="error-msg"></p>
+        <p id="details-hint"></p>
+        <details>
+          <summary>Technical details</summary>
+          <pre id="details-raw"></pre>
+        </details>
+      </div>
+      <h3>Activity log</h3>
+      <pre id="log-view" class="log" tabindex="0"></pre>
+    </div>
+    <div class="dialog-foot">
+      <button id="copy-log" class="btn" type="button">Copy</button>
+      <button id="open-log" class="btn" type="button">Open log file</button>
+      <button class="btn primary" data-close type="button">Close</button>
+    </div>
+  </dialog>
+
+  <dialog id="tools-dialog" class="dialog" aria-labelledby="tools-title">
+    <div class="dialog-head">
+      <h2 id="tools-title">Extra programs</h2>
+      <button class="icon-btn" data-close type="button"><span class="ico" data-icon="x"></span><span class="sr-only">Close</span></button>
+    </div>
+    <div class="dialog-body">
+      <p class="muted">Most conversions work out of the box. A few need free programs installed on your computer. Install any you need, then click <em>Check again</em>; no restart required.</p>
+      <ul id="tools-list" class="tools-list"></ul>
+    </div>
+    <div class="dialog-foot">
+      <button id="recheck" class="btn" type="button">Check again</button>
+      <button class="btn primary" data-close type="button">Close</button>
+    </div>
+  </dialog>
+
+  <script src="js/icons.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/picker.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

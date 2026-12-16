@@ -92,3 +92,12 @@ test('pick() prefers the first available route and falls back', () => {
   assert.equal(none.route, null);
   assert.deepEqual(none.missing, ['soffice']);
 });
+
+test('a misnamed video offers its own format first, as a plain copy', () => {
+  const { targetsFor } = require('../src/engine/registry');
+  const normal = targetsFor('mp4', ALL_TOOLS);
+  assert.ok(normal.find((t) => t.id === 'mp4').label.includes('re-encode'));
+  const renamed = targetsFor('mp4', ALL_TOOLS, { renamed: true });
+  assert.equal(renamed[0].id, 'mp4');
+  assert.equal(renamed[0].label, 'MP4');
+});

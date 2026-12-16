@@ -168,6 +168,27 @@ test('a change of container copies the video instead of re-encoding it', async (
   }
 });
 
+test('an NVIDIA .dvr clip is treated as the MP4 it is', async () => {
+  const { execFileSync } = require('child_process');
+  const { describe } = require('../src/main/files');
+  execFileSync(tools.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=320x240:rate=10',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-f', 'mp4', f('Game 2026.11.07.dvr')]);
+  // Raw H.264 with no container signature: only FFmpeg can tell.
+  execFileSync(tools.ffmpeg, ['-v', 'error', '-y', '-i', f('Game 2026.11.07.dvr'), '-c', 'copy', '-bsf:v', 'h264_mp4toannexb', '-f', 'h264', f('raw.dvr')]);
+  const { items } = await describe([f('Game 2026.11.07.dvr'), f('raw.dvr')], tools);
+  for (const it of items) {
+    assert.equal(it.category, 'video', it.name);
+    assert.equal(it.renamed, true);
+    assert.equal(it.targets[0].id, it.format);
+    assert.ok(!it.targets[0].label.includes('re-encode'));
+  }
+  // Saving as MP4 copies the video under the right name.
+  const r = await run({ input: f('Game 2026.11.07.dvr'), to: 'mp4' });
+  assert.equal(path.basename(r.output), 'Game 2026.11.07.mp4');
+  assert.match(r.notes.join(' '), /copied as it was/);
+  assert.equal((await run({ input: f('raw.dvr'), to: 'mkv' })).status, 'done');
+});
+
 test('hardware encoders are only used when they actually work', async () => {
   const media = require('../src/engine/converters/media');
   const ctx = { tools };

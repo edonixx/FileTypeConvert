@@ -2,7 +2,7 @@
 // each file's type and lists what it can be converted to.
 const fs = require('fs');
 const path = require('path');
-const { detect } = require('../engine/detect');
+const { detect, detectDeep } = require('../engine/detect');
 const { targetsFor } = require('../engine/registry');
 const { FORMATS } = require('../engine/formats');
 
@@ -35,10 +35,26 @@ function expand(paths) {
   return { files, truncated };
 }
 
-function describe(paths, tools) {
+// Unrecognised files get a look from FFmpeg; a few at a time, so a folder
+// of odd files doesn't start hundreds of processes.
+const PROBES_AT_ONCE = 4;
+
+function limiter(max) {
+  let active = 0;
+  const waiting = [];
+  const next = () => { if (active < max && waiting.length) { active++; waiting.shift()(); } };
+  return (fn) => new Promise((resolve, reject) => {
+    waiting.push(() => fn().then(resolve, reject).finally(() => { active--; next(); }));
+    next();
+  });
+}
+
+async function describe(paths, tools) {
   const { files, truncated } = expand(paths);
-  const items = files.map(({ file, size }) => {
-    const d = detect(file);
+  const limit = limiter(PROBES_AT_ONCE);
+  const items = await Promise.all(files.map(async ({ file, size }) => {
+    let d = detect(file);
+    if (!d.format && size && tools.ffmpeg) d = await limit(() => detectDeep(file, tools.ffmpeg));
     const fmt = d.format ? FORMATS[d.format] : null;
     return {
       file,
@@ -49,10 +65,11 @@ function describe(paths, tools) {
       formatLabel: fmt ? fmt.label : (d.ext ? d.ext.toUpperCase() : 'Unknown'),
       category: d.category,
       mismatch: d.mismatch,
+      renamed: d.renamed,
       ext: d.ext,
-      targets: targetsFor(d.format, tools),
+      targets: targetsFor(d.format, tools, { renamed: d.renamed }),
     };
-  });
+  }));
   return { items, truncated };
 }
 

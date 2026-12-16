@@ -68,3 +68,39 @@ test('detect() reads from disk, including unicode names', () => {
   assert.equal(detect(file).format, 'png');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('MP4 data under an unknown name (NVIDIA .dvr clips)', () => {
+  const box = (type, body = Buffer.alloc(8)) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(8 + body.length, 0);
+    head.write(type, 4, 'latin1');
+    return Buffer.concat([head, body]);
+  };
+  const ftyp = box('ftyp', Buffer.from('isom\0\0\x02\0isomiso2avc1mp41'));
+  // ftyp first: MP4, flagged as misnamed but not as a wrong known type.
+  let r = detectBuffer(Buffer.concat([ftyp, box('mdat')]), 'Game 2026.11.07.dvr');
+  assert.equal(r.format, 'mp4');
+  assert.equal(r.renamed, true);
+  assert.equal(r.mismatch, false);
+  // A "free" box before ftyp, and no ftyp at all (moov/mdat first).
+  assert.equal(detectBuffer(Buffer.concat([box('free'), ftyp]), 'a.dvr').format, 'mp4');
+  assert.equal(detectBuffer(Buffer.concat([box('moov'), box('mdat')]), 'a.dvr').format, 'mp4');
+  assert.equal(detectBuffer(Buffer.concat([box('mdat', Buffer.alloc(64))]), 'a.dvr').format, 'mp4');
+  assert.equal(detectBuffer(Buffer.concat([box('wide'), box('mdat')]), 'a.dvr').format, 'mov');
+  // A real .mp4 isn't "renamed".
+  assert.equal(detectBuffer(Buffer.concat([ftyp, box('mdat')]), 'clip.mp4').renamed, false);
+  // One stray box name in random data isn't enough.
+  assert.equal(detectBuffer(Buffer.concat([box('free'), Buffer.from('nothing here at all')]), 'a.dvr').format, null);
+});
+
+test('FFmpeg report names the container when signatures don\'t', () => {
+  const { formatFromFfmpeg } = require('../src/engine/detect');
+  const rep = (names, streams) => `Input #0, ${names}, from 'x.dvr':\n  Duration: 00:00:02.00\n${streams.map((s) => `  Stream #0:0: ${s}`).join('\n')}\n`;
+  assert.equal(formatFromFfmpeg(rep('mov,mp4,m4a,3gp,3g2,mj2', ['Video: h264', 'Audio: aac'])), 'mp4');
+  assert.equal(formatFromFfmpeg(rep('mov,mp4,m4a,3gp,3g2,mj2', ['Audio: aac'])), 'm4a');
+  assert.equal(formatFromFfmpeg(rep('h264', ['Video: h264'])), 'mp4');
+  assert.equal(formatFromFfmpeg(rep('matroska,webm', ['Video: h264'])), 'mkv');
+  assert.equal(formatFromFfmpeg(rep('mpegts', ['Video: h264'])), 'ts');
+  assert.equal(formatFromFfmpeg(rep('mp3', ['Audio: mp3'])), 'mp3');
+  assert.equal(formatFromFfmpeg("x.dvr: Invalid data found when processing input\n"), null);
+});

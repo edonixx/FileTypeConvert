@@ -1,0 +1,3 @@
+# The VB-CABLE driver package is shipped exactly as VB-Audio publishes it.
+# Changing its line endings would break the driver's signature.
+build/vb-cable/** -text -diff

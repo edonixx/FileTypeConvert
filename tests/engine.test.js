@@ -171,8 +171,12 @@ test('a change of container copies the video instead of re-encoding it', async (
 test('hardware encoders are only used when they actually work', async () => {
   const media = require('../src/engine/converters/media');
   const ctx = { tools };
-  // No graphics card in the test environment: nothing usable is found.
-  assert.equal(await media.hardwareEncoder(ctx, 'h264', 'linux'), null);
+  // With no graphics card nothing is found; with one, the encoder that's picked must really encode.
+  const enc = await media.hardwareEncoder(ctx, 'h264', 'linux');
+  if (enc) {
+    require('child_process').execFileSync(tools.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=320x240:rate=10',
+      ...media.hardwareArgs(enc, 'h264', 23), '-f', 'null', '-']);
+  }
   assert.equal(await media.hardwareEncoder(ctx, 'vp9', 'win32'), null);
   assert.deepEqual(media.hardwareArgs('h264_nvenc', 'h264', 23).slice(0, 2), ['-c:v', 'h264_nvenc']);
   assert.ok(media.hardwareArgs('hevc_qsv', 'h265', 23).includes('nv12'));

@@ -22,9 +22,18 @@ need a free extra program (see [Optional programs](#optional-programs)).
    Click **More info → Run anyway**.
 
 Prefer not to install anything? Download **File-Converter-x.y.z-portable.exe** instead and just run
-it. To uninstall, use **Settings → Apps → File Converter → Uninstall**; your history and settings are
-kept in case you reinstall. The portable version doesn't include VB-CABLE. Uninstalling File Converter
-leaves VB-CABLE in place, as other programs may use it; it has its own entry in **Settings → Apps**.
+it. The portable version doesn't include VB-CABLE.
+
+### Uninstalling
+
+Use **Settings → Apps → File Converter → Uninstall**. It asks whether to remove everything:
+
+- **Yes** also deletes your history and settings, and removes VB-CABLE. Windows asks for administrator
+  permission for the driver; restart the computer afterwards to finish.
+- **No** keeps them, in case you reinstall or use VB-CABLE with other programs. VB-CABLE has its own
+  entry in **Settings → Apps** if you want to remove it later.
+
+Files you converted or downloaded are kept either way.
 
 ## Using it
 

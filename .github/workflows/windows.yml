@@ -89,6 +89,19 @@ jobs:
           if (-not (Test-Path -LiteralPath $key)) { throw 'VB-CABLE was not installed' }
           pnputil /enum-drivers | Select-String -Context 1,5 'vbmmecable'
 
+      - name: Check that uninstalling can remove everything
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA/Programs/file-converter"
+          New-Item -ItemType Directory -Force "$env:APPDATA/File Converter" | Out-Null
+          Set-Content "$env:APPDATA/File Converter/settings.json" '{}'
+          Start-Process "$app/Uninstall File Converter.exe" -ArgumentList '/S','--remove-everything' -Wait
+          $left = @($app, "$env:APPDATA/File Converter", "$env:LOCALAPPDATA/file-converter-updater",
+            'HKLM:/SOFTWARE/Microsoft/Windows/CurrentVersion/Uninstall/VB:VBCABLE {87459874-1236-4469}') |
+            Where-Object { Test-Path -LiteralPath $_ }
+          if ($left) { throw "Left behind: $($left -join ', ')" }
+
       # A real YouTube download with the packaged yt-dlp and Deno. YouTube
       # sometimes blocks cloud machines, so this warns instead of failing.
       - name: Try a YouTube download

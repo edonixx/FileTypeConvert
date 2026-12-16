@@ -5,6 +5,8 @@ const { FORMATS, extOf, formatFromExt } = require('./formats');
 const { run } = require('./run');
 
 const HEAD_BYTES = 8192;
+// Whether an M4P is really protected can be written at its end; see isProtected.
+const M4P_BYTES = 32 * 1024 * 1024;
 
 const ascii = (buf, at, str) => buf.length >= at + str.length && buf.toString('latin1', at, at + str.length) === str;
 const bytes = (buf, at, arr) => buf.length >= at + arr.length && arr.every((b, i) => buf[at + i] === b);
@@ -133,6 +135,30 @@ function sniff(buf, ext = '') {
   return null;
 }
 
+// Copy-protected (DRM) audio and video can't be converted by any tool the app
+// uses, so say so up front. The codec name in the file's "stsd" box settles
+// it: Apple's protected songs (.m4p) and videos use "drms" and "drmi", others
+// "enca" and "encv". If that box isn't in the head, go by the M4P name.
+function isProtected(buf, ext, id) {
+  if (id && !['m4a', 'mp4', 'mov'].includes(id)) return false;
+  const codec = (buf.toString('latin1').match(/stsd[^]{12}([a-z0-9]{4})/) || [])[1];
+  if (codec) return /^(drm[si]|enc[av])$/.test(codec);
+  return ext === 'm4p' || (ascii(buf, 4, 'ftyp') && ascii(buf, 8, 'M4P '));
+}
+
+// The message for a protected file, shown as soon as it's added.
+function protectedMessage(ext) {
+  return ext === 'm4p'
+    ? {
+      message: "M4P isn't supported: the song is copy-protected by Apple.",
+      hint: "M4P files come from Apple Music or the old iTunes Store and only play in Apple's own apps. If you bought the song, you may be able to download it again from Apple without copy protection, as an M4A file, which this app can convert.",
+    }
+    : {
+      message: "This file isn't supported: it's copy-protected.",
+      hint: "Protected music and videos only play in the store's own apps. A copy without protection can be converted.",
+    };
+}
+
 // Text formats can't be told apart reliably by content, so trust the
 // extension, but confirm it at least looks like text.
 const TEXT_FORMATS = new Set(['txt', 'md', 'html', 'tex', 'rst', 'org', 'csv', 'tsv', 'json', 'xml', 'yaml', 'toml', 'svg', 'srt', 'vtt', 'ass', 'b64', 'fb2']);
@@ -165,8 +191,11 @@ function detectBuffer(buf, name = '') {
   // back to the extension.
   const by = id ? 'content' : byExt ? 'extension' : null;
   id = id || byExt;
+  const locked = isProtected(buf, ext, id);
+  if (locked && ext === 'm4p') id = 'm4a';
   return {
     format: id,
+    unsupported: locked ? protectedMessage(ext) : null,
     category: id ? FORMATS[id].category : null,
     by,
     ext,
@@ -180,11 +209,12 @@ function detectBuffer(buf, name = '') {
 
 function detect(file) {
   let fd;
-  const buf = Buffer.alloc(HEAD_BYTES);
+  let buf = Buffer.alloc(0);
   let n = 0;
   try {
     fd = fs.openSync(file, 'r');
-    n = fs.readSync(fd, buf, 0, HEAD_BYTES, 0);
+    buf = Buffer.alloc(extOf(file) === 'm4p' ? Math.min(fs.fstatSync(fd).size, M4P_BYTES) : HEAD_BYTES);
+    n = fs.readSync(fd, buf, 0, buf.length, 0);
   } catch {
     // Unreadable: decide by extension only, conversion will report the error.
   } finally {

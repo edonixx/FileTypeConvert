@@ -232,3 +232,25 @@ test('a video FFmpeg cannot open is not reported as "no video"', async () => {
   await assert.rejects(media.probe(fake('Error opening input file x.mp4.\nError opening input files: Invalid argument')),
     (e) => e instanceof ConvertError && /couldn't read/.test(e.message) && /Invalid argument/.test(e.detail));
 });
+
+test('copy-protected M4P songs are reported as not supported', async () => {
+  const { describe } = require('../src/main/files');
+  const { execFileSync } = require('child_process');
+  execFileSync(tools.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=d=1', '-c:a', 'aac', '-f', 'ipod', f('plain.m4a')]);
+  const plain = fs.readFileSync(f('plain.m4a'));
+  // What marks a protected song: the codec name "drms" in place of "mp4a".
+  const locked = Buffer.from(plain);
+  locked.write('drms', plain.indexOf('stsd') + 16, 'latin1');
+  fs.writeFileSync(f('locked.m4p'), locked);
+  fs.writeFileSync(f('misnamed.m4p'), plain); // an ordinary song under the wrong name
+  const { items } = await describe([f('locked.m4p'), f('misnamed.m4p'), f('plain.m4a')], tools);
+  const by = Object.fromEntries(items.map((it) => [it.name, it]));
+  assert.match(by['locked.m4p'].unsupported.message, /M4P isn't supported/);
+  assert.equal(by['locked.m4p'].formatLabel, 'M4P');
+  assert.deepEqual(by['locked.m4p'].targets, []);
+  for (const name of ['misnamed.m4p', 'plain.m4a']) {
+    assert.equal(by[name].unsupported, null, name);
+    assert.equal((await run({ input: f(name), to: 'mp3' })).status, 'done', name);
+  }
+  await assert.rejects(run({ input: f('locked.m4p'), to: 'mp3' }), /M4P isn't supported/);
+});

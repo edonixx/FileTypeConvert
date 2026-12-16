@@ -47,6 +47,8 @@
       const remembered = settings.lastTargets[info.format || '*'];
       const target = info.targets.find((t) => t.id === remembered && t.available) ? remembered : null;
       const it = { ...info, id: nextId++, target, status: 'idle', progress: 0, selected: false };
+      // Can't be converted at all (copy-protected): say so straight away.
+      if (it.unsupported) Object.assign(it, { status: 'failed', error: it.unsupported });
       items.push(it);
       byId.set(it.id, it);
       fresh.push(it);
@@ -56,6 +58,8 @@
     refresh();
     loadPrevious(fresh);
     const unknown = found.filter((f) => !f.format).length;
+    const locked = fresh.filter((f) => f.unsupported);
+    if (locked.length) toast(locked.length === 1 ? locked[0].unsupported.message : `${plural(locked.length, 'file')} aren't supported because they're copy-protected.`, { kind: 'warn', timeout: 8000 });
     if (added) announce(`Added ${plural(added, 'file')}.`);
     if (truncated) toast('Only the first 5,000 files were added.', { kind: 'warn' });
     if (dupes && !added) toast(dupes === 1 ? 'That file is already in the list.' : 'Those files are already in the list.');
@@ -126,7 +130,7 @@
 
   // "Convert all to": formats that work for at least one file, with counts.
   function allOptions() {
-    const pool = items.filter((it) => !isBusy(it));
+    const pool = items.filter((it) => !isBusy(it) && !it.unsupported);
     const map = new Map();
     for (const it of pool) {
       for (const t of it.targets) {
@@ -169,7 +173,7 @@
           if (t && t.available) { setTarget(it, id); applied++; formats.add(it.format); }
         }
         for (const f of formats) remember(f, id);
-        const skipped = items.filter((it) => !isBusy(it)).length - applied;
+        const skipped = items.filter((it) => !isBusy(it) && !it.unsupported).length - applied;
         const label = (allOptions().find((o) => o.id === id) || { label: id }).label;
         if (skipped) toast(`${label} set for ${plural(applied, 'file')}. ${plural(skipped, 'file')} can't be converted to ${label}; pick a format for ${skipped === 1 ? 'it' : 'them'} in the list.`, { kind: 'warn', timeout: 8000 });
         hideDone();
@@ -232,9 +236,9 @@
     it.el.dataset.status = it.status;
     const label = targetLabel(it);
     p.fmtBtn.textContent = '';
-    p.fmtBtn.append(h('span.fmt-text', { text: label || 'Choose…' }), icon('chevron'));
+    p.fmtBtn.append(h('span.fmt-text', { text: it.unsupported ? 'Not supported' : label || 'Choose…' }), ...(it.unsupported ? [] : [icon('chevron')]));
     p.fmtBtn.classList.toggle('empty', !label);
-    p.fmtBtn.disabled = busy;
+    p.fmtBtn.disabled = busy || Boolean(it.unsupported);
 
     let text = STATUS_TEXT[it.status] || '';
     let ico = '';
@@ -373,17 +377,18 @@
 
     // Step 2 button.
     const allBtn = $('#all-format');
-    allBtn.disabled = !has || (running && !items.some((it) => !isBusy(it)));
+    const usable = items.some((it) => !it.unsupported);
+    allBtn.disabled = !has || !items.some((it) => !isBusy(it) && !it.unsupported);
     const common = commonTarget();
     const commonLabel = common ? (allOptions().find((o) => o.id === common) || {}).label : null;
-    const open = items.filter((it) => !isBusy(it));
+    const open = items.filter((it) => !isBusy(it) && !it.unsupported);
     const withCommon = open.filter((it) => it.target === common).length;
-    allBtn.querySelector('.fmt-text').textContent = !has ? 'Add files first'
+    allBtn.querySelector('.fmt-text').textContent = !has ? 'Add files first' : !usable ? 'No supported files'
       : commonLabel ? (withCommon < open.length ? `${commonLabel} · ${withCommon} of ${plural(open.length, 'file')}` : commonLabel)
         : items.some((it) => it.target) ? 'Mixed (set per file)' : 'Choose format…';
     allBtn.classList.toggle('empty', has && !commonLabel);
-    allBtn.classList.toggle('attention', has && !items.some((it) => it.target));
-    $('#all-hint').textContent = !has ? 'Only formats that work for your files are shown.'
+    allBtn.classList.toggle('attention', usable && !items.some((it) => it.target));
+    $('#all-hint').textContent = !usable ? 'Only formats that work for your files are shown.'
       : needFormat ? `Pick a format above, or click "Choose…" next to a file to pick for just that file.`
         : 'You can still change the format of any file in the list.';
 

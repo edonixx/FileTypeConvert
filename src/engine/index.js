@@ -155,6 +155,8 @@ async function convert(job, env) {
   const infos = await Promise.all(inputs.map(async (file) => {
     checkInput(file);
     const d = await detectDeep(file, tools.ffmpeg);
+    // Packing it into an archive is fine; only its content can't be read.
+    if (d.unsupported && !registry.routesFor(null, to).length) throw new ConvertError(d.unsupported.message, d.unsupported.hint);
     return { file, ...d };
   }));
 

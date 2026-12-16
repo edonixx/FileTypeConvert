@@ -104,3 +104,14 @@ test('FFmpeg report names the container when signatures don\'t', () => {
   assert.equal(formatFromFfmpeg(rep('mp3', ['Audio: mp3'])), 'mp3');
   assert.equal(formatFromFfmpeg("x.dvr: Invalid data found when processing input\n"), null);
 });
+
+test('copy-protected files are flagged from their content', () => {
+  const song = (brand, codec) => Buffer.concat([Buffer.from([0, 0, 0, 16]), Buffer.from(`ftyp${brand}\0\0\0\0`, 'latin1'),
+    Buffer.from([0, 0, 0, 40]), Buffer.from(`moov\0\0\0\x20stsd${'\0'.repeat(12)}${codec}\0\0\0\0`, 'latin1')]);
+  assert.ok(detectBuffer(song('M4P ', 'drms'), 'a.m4p').unsupported);
+  assert.ok(detectBuffer(song('M4A ', 'drms'), 'renamed.m4a').unsupported);
+  assert.ok(detectBuffer(song('M4V ', 'drmi'), 'film.m4v').unsupported);
+  assert.equal(detectBuffer(song('M4A ', 'mp4a'), 'a.m4p').unsupported, null);
+  assert.equal(detectBuffer(song('M4A ', 'mp4a'), 'a.m4a').unsupported, null);
+  assert.equal(detectBuffer(Buffer.from('ID3\x03\0\0\0\0\0\0'), 'a.m4p').unsupported, null);
+});

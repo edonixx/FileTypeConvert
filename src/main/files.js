@@ -62,12 +62,13 @@ async function describe(paths, tools) {
       dir: path.dirname(file),
       size,
       format: d.format,
-      formatLabel: fmt ? fmt.label : (d.ext ? d.ext.toUpperCase() : 'Unknown'),
+      formatLabel: d.unsupported && d.ext ? d.ext.toUpperCase() : fmt ? fmt.label : (d.ext ? d.ext.toUpperCase() : 'Unknown'),
       category: d.category,
       mismatch: d.mismatch,
       renamed: d.renamed,
       ext: d.ext,
-      targets: targetsFor(d.format, tools, { renamed: d.renamed }),
+      unsupported: d.unsupported,
+      targets: d.unsupported ? [] : targetsFor(d.format, tools, { renamed: d.renamed }),
     };
   }));
   return { items, truncated };

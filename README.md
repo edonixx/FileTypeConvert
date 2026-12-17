@@ -13,14 +13,27 @@ need a free extra program (see [Optional programs](#optional-programs)).
 
 1. Download **File-Converter-Setup-x.y.z.exe** from the repository's
    [Releases](../../releases) page.
-2. Double-click it. It installs in a few seconds for your Windows account only (no administrator
-   password), adds **File Converter** to the Start menu and the desktop, and opens the app.
+2. Double-click it. It installs for your Windows account only, adds **File Converter** to the Start
+   menu and the desktop, and opens the app.
+   It also installs the [VB-CABLE](https://www.vb-cable.com) virtual audio driver if you don't have
+   it yet. Windows asks for administrator permission for that part; if you say no, File Converter is
+   still installed, without the driver. Restart the computer to finish setting the driver up.
 3. The installer isn't code-signed yet, so Windows SmartScreen may say it "protected your PC".
    Click **More info → Run anyway**.
 
 Prefer not to install anything? Download **File-Converter-x.y.z-portable.exe** instead and just run
-it. To uninstall, use **Settings → Apps → File Converter → Uninstall**; your history and settings are
-kept in case you reinstall.
+it. The portable version doesn't include VB-CABLE.
+
+### Uninstalling
+
+Use **Settings → Apps → File Converter → Uninstall**. It asks whether to remove everything:
+
+- **Yes** also deletes your history and settings, and removes VB-CABLE. Windows asks for administrator
+  permission for the driver; restart the computer afterwards to finish.
+- **No** keeps them, in case you reinstall or use VB-CABLE with other programs. VB-CABLE has its own
+  entry in **Settings → Apps** if you want to remove it later.
+
+Files you converted or downloaded are kept either way.
 
 ## Using it
 
@@ -303,6 +316,10 @@ npm run dist:linux   # Linux AppImage and .deb
 For YouTube downloads in a local Windows build, put `yt-dlp.exe` and `deno.exe` in `vendor/bin/`
 first (the workflow shows where to get them); they're packaged into `resources/bin`.
 
+The VB-CABLE driver package is in `build/vb-cable/`, unmodified, and `build/installer.nsh` installs it.
+To update it, replace the folder's contents with the new package from
+[vb-cable.com](https://www.vb-cable.com) and update the checksums in `tests/vbcable.test.js`.
+
 Output goes to `dist/`. Each platform's installer must be built on that platform (bundled FFmpeg,
 7-Zip and sharp are platform-specific). The installers are not code-signed yet, so Windows
 SmartScreen and macOS Gatekeeper will warn on first launch.
@@ -349,6 +366,12 @@ libvips (Apache-2.0 / LGPL-3.0), and on Windows yt-dlp (Unlicense) and Deno (MIT
 AGPL-3.0 and FFmpeg is GPL, the installers as a whole are distributed under the terms of those
 licences: the complete source code for every release is this repository at the matching tag, and
 the sources of the bundled components are available from their projects.
+
+The Windows installer also carries [VB-CABLE](https://www.vb-cable.com), a separate program by
+VB-Audio (© Vincent Burel), which is not covered by the licences above. VB-CABLE is donationware, all
+participations are welcome. It's included unmodified under
+[VB-Audio's distribution terms](https://vb-audio.com/Services/licensing.htm), which require buying
+licences to distribute it inside companies and other organisations.
 
 ## Contributing
 

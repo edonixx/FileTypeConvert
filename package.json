@@ -47,6 +47,7 @@
       "renderer/**/*",
       "build/icon.png",
       "package.json",
+      "LICENSE",
       "!**/*.map",
       "!node_modules/sql.js/dist/{sql-asm*,sql-wasm-debug*,sql-wasm-browser*,worker.*,*.zip}",
       "!node_modules/mupdf/dist/*.br",
@@ -68,6 +69,7 @@
       "category": "public.app-category.utilities",
       "icon": "build/icon.png",
       "files": [
+        "package.json",
         "!node_modules/7zip-bin/{linux,win}/**"
       ]
     },
@@ -88,6 +90,7 @@
       ],
       "icon": "build/icon.png",
       "files": [
+        "package.json",
         "!node_modules/7zip-bin/{linux,mac}/**"
       ],
       "extraResources": [
@@ -123,6 +126,7 @@
       "icon": "build/icon.png",
       "maintainer": "File Converter contributors",
       "files": [
+        "package.json",
         "!node_modules/7zip-bin/{mac,win}/**"
       ]
     },

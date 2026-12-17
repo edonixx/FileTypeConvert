@@ -74,7 +74,39 @@ jobs:
           ls dist/win-unpacked/resources/app.asar.unpacked/node_modules/@img | grep sharp-win32-x64
           test -f "dist/win-unpacked/resources/bin/yt-dlp.exe"
           test -f "dist/win-unpacked/resources/bin/deno.exe"
+          # Only the app itself belongs in app.asar. If a platform's "files" list
+          # in package.json has nothing but "!" entries, electron-builder packs
+          # the whole project folder, including a second copy of vendor/bin.
+          npx asar list dist/win-unpacked/resources/app.asar | tr '\\' '/' > asar-files.txt
+          grep -q '^/src/main/main.js$' asar-files.txt
+          if grep -E '^/(vendor|tests|docs|scripts)(/|$)' asar-files.txt; then echo 'Files that should not be packed'; exit 1; fi
           ls -la dist/*.exe
+
+      # Installs for real (this machine is thrown away afterwards) and checks
+      # that the VB-CABLE driver came along with the app.
+      - name: Check the installer installs VB-CABLE
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/File-Converter-Setup-*.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          if (-not (Test-Path "$env:LOCALAPPDATA/Programs/file-converter/File Converter.exe")) { throw 'File Converter was not installed' }
+          $key = 'HKLM:/SOFTWARE/Microsoft/Windows/CurrentVersion/Uninstall/VB:VBCABLE {87459874-1236-4469}'
+          if (-not (Test-Path -LiteralPath $key)) { throw 'VB-CABLE was not installed' }
+          pnputil /enum-drivers | Select-String -Context 1,5 'vbmmecable'
+
+      - name: Check that uninstalling can remove everything
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA/Programs/file-converter"
+          New-Item -ItemType Directory -Force "$env:APPDATA/File Converter" | Out-Null
+          Set-Content "$env:APPDATA/File Converter/settings.json" '{}'
+          Start-Process "$app/Uninstall File Converter.exe" -ArgumentList '/S','--remove-everything' -Wait
+          $left = @($app, "$env:APPDATA/File Converter", "$env:LOCALAPPDATA/file-converter-updater",
+            'HKLM:/SOFTWARE/Microsoft/Windows/CurrentVersion/Uninstall/VB:VBCABLE {87459874-1236-4469}') |
+            Where-Object { Test-Path -LiteralPath $_ }
+          if ($left) { throw "Left behind: $($left -join ', ')" }
 
       # A real YouTube download with the packaged yt-dlp and Deno. YouTube
       # sometimes blocks cloud machines, so this warns instead of failing.

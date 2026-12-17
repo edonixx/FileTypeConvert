@@ -258,6 +258,8 @@ Notes:
 
 - **Camera RAW** files are converted from the full-size JPEG preview the camera embeds in them
   (which is what most photo viewers show). Decoding the raw sensor data itself isn't supported.
+- **M4P** songs (Apple Music and the old iTunes Store) are copy-protected, so they can't be converted.
+  The app says so as soon as you add one.
 - **HEIC** can be read but not written (no free HEIC encoder is available); use AVIF for a modern
   small format.
 - **PDF to Word/ODT** keeps the text, but complex layouts won't match exactly.

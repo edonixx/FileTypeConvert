@@ -170,7 +170,7 @@ const OPTION_CODEC = { h264: 'h264', hevc: 'h265', vp9: 'vp9', av1: 'av1', mpeg4
 // or a quality setting changed from the preset's.
 function copyAllowed(ctx, settings) {
   const o = ctx.options;
-  if (o.fastCopy === false || ctx.from === ctx.to || o.preset === 'small') return false;
+  if (o.fastCopy === false || (ctx.from === ctx.to && !ctx.renamed) || o.preset === 'small') return false;
   const preset = (PRESETS[o.preset] || PRESETS.balanced).values;
   return settings.every((k) => !(k in preset) || String(o[k]) === String(preset[k]));
 }

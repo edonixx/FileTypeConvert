@@ -168,6 +168,27 @@ test('a change of container copies the video instead of re-encoding it', async (
   }
 });
 
+test('an NVIDIA .dvr clip is treated as the MP4 it is', async () => {
+  const { execFileSync } = require('child_process');
+  const { describe } = require('../src/main/files');
+  execFileSync(tools.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=duration=1:size=320x240:rate=10',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-f', 'mp4', f('Game 2026.11.07.dvr')]);
+  // Raw H.264 with no container signature: only FFmpeg can tell.
+  execFileSync(tools.ffmpeg, ['-v', 'error', '-y', '-i', f('Game 2026.11.07.dvr'), '-c', 'copy', '-bsf:v', 'h264_mp4toannexb', '-f', 'h264', f('raw.dvr')]);
+  const { items } = await describe([f('Game 2026.11.07.dvr'), f('raw.dvr')], tools);
+  for (const it of items) {
+    assert.equal(it.category, 'video', it.name);
+    assert.equal(it.renamed, true);
+    assert.equal(it.targets[0].id, it.format);
+    assert.ok(!it.targets[0].label.includes('re-encode'));
+  }
+  // Saving as MP4 copies the video under the right name.
+  const r = await run({ input: f('Game 2026.11.07.dvr'), to: 'mp4' });
+  assert.equal(path.basename(r.output), 'Game 2026.11.07.mp4');
+  assert.match(r.notes.join(' '), /copied as it was/);
+  assert.equal((await run({ input: f('raw.dvr'), to: 'mkv' })).status, 'done');
+});
+
 test('hardware encoders are only used when they actually work', async () => {
   const media = require('../src/engine/converters/media');
   const ctx = { tools };
@@ -214,4 +235,26 @@ test('a video FFmpeg cannot open is not reported as "no video"', async () => {
     (e) => e instanceof ConvertError && /allowed/.test(e.message));
   await assert.rejects(media.probe(fake('Error opening input file x.mp4.\nError opening input files: Invalid argument')),
     (e) => e instanceof ConvertError && /couldn't read/.test(e.message) && /Invalid argument/.test(e.detail));
+});
+
+test('copy-protected M4P songs are reported as not supported', async () => {
+  const { describe } = require('../src/main/files');
+  const { execFileSync } = require('child_process');
+  execFileSync(tools.ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=d=1', '-c:a', 'aac', '-f', 'ipod', f('plain.m4a')]);
+  const plain = fs.readFileSync(f('plain.m4a'));
+  // What marks a protected song: the codec name "drms" in place of "mp4a".
+  const locked = Buffer.from(plain);
+  locked.write('drms', plain.indexOf('stsd') + 16, 'latin1');
+  fs.writeFileSync(f('locked.m4p'), locked);
+  fs.writeFileSync(f('misnamed.m4p'), plain); // an ordinary song under the wrong name
+  const { items } = await describe([f('locked.m4p'), f('misnamed.m4p'), f('plain.m4a')], tools);
+  const by = Object.fromEntries(items.map((it) => [it.name, it]));
+  assert.match(by['locked.m4p'].unsupported.message, /M4P isn't supported/);
+  assert.equal(by['locked.m4p'].formatLabel, 'M4P');
+  assert.deepEqual(by['locked.m4p'].targets, []);
+  for (const name of ['misnamed.m4p', 'plain.m4a']) {
+    assert.equal(by[name].unsupported, null, name);
+    assert.equal((await run({ input: f(name), to: 'mp3' })).status, 'done', name);
+  }
+  await assert.rejects(run({ input: f('locked.m4p'), to: 'mp3' }), /M4P isn't supported/);
 });

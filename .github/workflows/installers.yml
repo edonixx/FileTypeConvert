@@ -206,6 +206,10 @@ jobs:
       # Apple Silicon Macs need to run it at all. Opening it the first time
       # needs "Open Anyway" (see the README).
       - name: Build the .dmg
+        env:
+          # electron-builder skips signing for pull requests unless told otherwise;
+          # the ad-hoc signature needs no secrets, so sign them too.
+          CSC_FOR_PULL_REQUEST: 'true'
         run: |
           npx electron-builder --mac --${{ matrix.arch }} --publish never
           version=$(node -p "require('./package.json').version")

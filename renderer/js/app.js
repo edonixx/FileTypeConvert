@@ -22,6 +22,7 @@
     window.U.initTooltips();
     meta = await api.init();
     settings = meta.settings;
+    if (meta.platform === 'darwin') useMacKeys();
     applyThemeButton(settings.theme);
     renderPreset();
     renderAdvanced();
@@ -31,6 +32,20 @@
     $('#advanced').open = Boolean(settings.advancedOpen);
     refresh();
     bindEvents();
+  }
+
+  // Shortcuts are written the Windows way (Ctrl+O). On a Mac they're shown
+  // with Mac keys (⌘O).
+  const MAC_KEYS = { 'Ctrl+H': '⌘Y', 'Ctrl + / Ctrl −': '⌘ + / ⌘ −', Delete: '⌫ Delete', F1: '⌘?' };
+  function keys(text) {
+    if (!meta || meta.platform !== 'darwin') return text;
+    if (MAC_KEYS[text]) return MAC_KEYS[text];
+    return text.replace(/Ctrl\+H\b/g, '⌘Y').replace(/Ctrl\+Shift\+/g, '⇧⌘').replace(/Ctrl\+Enter/g, '⌘↩').replace(/Ctrl\+/g, '⌘');
+  }
+  function useMacKeys() {
+    for (const el of document.querySelectorAll('[data-tip*="Ctrl"]')) el.dataset.tip = keys(el.dataset.tip);
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue.includes('Ctrl')) n.nodeValue = keys(n.nodeValue);
   }
 
   // ---------- adding files ----------
@@ -328,7 +343,7 @@
         next.el.focus();
         items.forEach(updateRow);
       }
-    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
       const sel = items.filter((x) => x.selected);
       removeItems(sel.length ? sel : [it]);
@@ -684,7 +699,7 @@
     else document.documentElement.dataset.theme = theme;
     const btn = $('#theme-btn');
     btn.querySelector('[data-icon], .ico').innerHTML = window.ICONS[`theme-${theme}`];
-    btn.dataset.tip = `Theme: ${THEME_TEXT[theme]}. Click to change (Ctrl+Shift+L)`;
+    btn.dataset.tip = keys(`Theme: ${THEME_TEXT[theme]}. Click to change (Ctrl+Shift+L)`);
     btn.setAttribute('aria-label', `Theme: ${THEME_TEXT[theme]}. Change theme`);
   }
   async function cycleTheme() {
@@ -772,6 +787,7 @@
     toast(missing ? `${plural(missing, 'program')} still not found.` : 'Everything is installed.', { kind: missing ? 'info' : 'success' });
   }
 
+  // Written for Windows; keys() turns them into macOS keys.
   const SHORTCUTS = [
     ['Ctrl+O', 'Add files'], ['Ctrl+Shift+O', 'Add folder'], ['Ctrl+F', 'Choose format for all files'],
     ['Ctrl+Enter', 'Convert'], ['Ctrl+.', 'Cancel all'], ['Ctrl+A', 'Select all files in the list'],
@@ -781,8 +797,7 @@
   ];
 
   function renderHelp() {
-    const mac = meta.platform === 'darwin';
-    $('#keys-body').replaceChildren(...SHORTCUTS.map(([k, v]) => h('tr', {}, h('td', {}, h('kbd', { text: mac ? k.replace(/Ctrl/g, '⌘') : k })), h('td', { text: v }))));
+    $('#keys-body').replaceChildren(...SHORTCUTS.map(([k, v]) => h('tr', {}, h('td', {}, h('kbd', { text: keys(k) })), h('td', { text: v }))));
     $('#about-version').textContent = `version ${meta.version}`;
     $('#about-log').textContent = `Log file: ${meta.logFile}`;
     const matrix = $('#format-matrix');
@@ -1182,6 +1197,16 @@
     });
     $('#clear-btn').addEventListener('click', () => { removeItems([...items]); hideDone(); });
     $('#rows').addEventListener('keydown', onListKey);
+    // Ctrl/Cmd+Backspace clears the list and with Shift removes finished
+    // files, except in a text box, where it deletes text as usual.
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Backspace' || !(meta.platform === 'darwin' ? e.metaKey : e.ctrlKey) || e.altKey) return;
+      if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
+      if (document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      if (e.shiftKey) removeItems(items.filter((it) => it.status === 'done' || it.status === 'skipped'));
+      else $('#clear-btn').click();
+    });
     $('#all-format').addEventListener('click', openAllPicker);
     $('#combine').addEventListener('change', refresh);
     $('#convert-btn').addEventListener('click', startConversion);

@@ -27,37 +27,37 @@ const TOOL_INFO = {
     purpose: 'Word, Markdown, HTML, RTF and ePub conversions',
     url: 'https://pandoc.org/installing.html',
     install: isWin ? 'Download the Windows installer from pandoc.org, run it, then click "Check again".'
-      : isMac ? 'Run "brew install pandoc" or download the installer from pandoc.org, then click "Check again".'
+      : isMac ? 'Download the macOS installer (.pkg) from pandoc.org, or run "brew install pandoc", then click "Check again".'
         : 'Install the "pandoc" package with your package manager, then click "Check again".',
   },
   soffice: {
     name: 'LibreOffice',
     purpose: 'PDF output from Office files, old .doc/.xls/.ppt files, slides and ODS',
     url: 'https://www.libreoffice.org/download/download/',
-    install: isWin || isMac ? 'Download LibreOffice (free) from libreoffice.org, install it, then click "Check again".'
+    install: isWin ? 'Download LibreOffice (free) from libreoffice.org, install it, then click "Check again".'
+      : isMac ? 'Download LibreOffice (free) from libreoffice.org, drag it to Applications, then click "Check again".'
       : 'Install the "libreoffice" package with your package manager, then click "Check again".',
   },
   calibre: {
     name: 'Calibre',
     purpose: 'Kindle ebooks (MOBI, AZW3) and FB2',
     url: 'https://calibre-ebook.com/download',
-    install: 'Download Calibre (free) from calibre-ebook.com, install it, then click "Check again".',
+    install: isMac ? 'Download Calibre (free) from calibre-ebook.com, drag it to Applications, then click "Check again".'
+      : 'Download Calibre (free) from calibre-ebook.com, install it, then click "Check again".',
   },
   ytdlp: {
     name: 'yt-dlp',
     purpose: 'downloading videos and music from YouTube links',
     url: 'https://github.com/yt-dlp/yt-dlp#installation',
-    install: isWin ? 'yt-dlp normally comes with the app. Reinstalling the app should restore it.'
-      : isMac ? 'Run "brew install yt-dlp", then click "Check again".'
-        : 'Install the "yt-dlp" package (or run "pip install yt-dlp"), then click "Check again".',
+    install: isWin || isMac ? 'yt-dlp normally comes with the app. Reinstalling the app should restore it.'
+      : 'Install the "yt-dlp" package (or run "pip install yt-dlp"), then click "Check again".',
   },
   deno: {
     name: 'Deno',
     purpose: 'YouTube downloads (yt-dlp needs it to read YouTube pages)',
     url: 'https://docs.deno.com/runtime/getting_started/installation/',
-    install: isWin ? 'Deno normally comes with the app. Reinstalling the app should restore it.'
-      : isMac ? 'Run "brew install deno" (or install Node.js 22 or newer), then click "Check again".'
-        : 'Install Deno from deno.com (or Node.js 22 or newer), then click "Check again".',
+    install: isWin || isMac ? 'Deno normally comes with the app. Reinstalling the app should restore it.'
+      : 'Install Deno from deno.com (or Node.js 22 or newer), then click "Check again".',
   },
   electron: {
     name: 'Built-in PDF printer',
@@ -85,7 +85,10 @@ const EXTRA_DIRS = isWin
     path.join(process.env.LOCALAPPDATA || '', 'Pandoc'),
   ]
   : ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/snap/bin', '/opt/calibre',
-    '/Applications/LibreOffice.app/Contents/MacOS', '/Applications/calibre.app/Contents/MacOS'];
+    // macOS apps, in Applications or (without admin rights) ~/Applications
+    ...['/Applications', path.join(require('os').homedir(), 'Applications')].flatMap((a) => [
+      path.join(a, 'LibreOffice.app', 'Contents', 'MacOS'), path.join(a, 'calibre.app', 'Contents', 'MacOS')]),
+  ];
 
 function findOnSystem(names) {
   const dirs = [...(process.env.PATH || '').split(path.delimiter), ...EXTRA_DIRS];

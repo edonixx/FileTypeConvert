@@ -18,6 +18,7 @@ const { targetsFor, TABLE } = require('../engine/registry');
 const { FIELDS, PRESETS, GROUP_LABELS, defaults } = require('../engine/options');
 
 const ROOT = path.join(__dirname, '..', '..');
+const isMac = process.platform === 'darwin';
 
 let win = null;
 let settings;
@@ -120,11 +121,12 @@ function createWindow() {
     if (runner.busy || downloader.busy) {
       const choice = dialog.showMessageBoxSync(win, {
         type: 'question',
-        buttons: ['Keep converting', 'Stop and quit'],
+        // On macOS closing the window leaves the app running, so it doesn't quit.
+        buttons: ['Keep converting', isMac && !quitting ? 'Stop and close' : 'Stop and quit'],
         defaultId: 0,
         cancelId: 0,
         message: runner.busy ? 'Files are still being converted.' : 'A video is still downloading.',
-        detail: 'If you quit now, the files in progress will be stopped. Finished files are kept.',
+        detail: isMac && !quitting ? 'If you close the window now, the files in progress will be stopped. Finished files are kept.' : 'If you quit now, the files in progress will be stopped. Finished files are kept.',
       });
       if (choice === 0) { e.preventDefault(); return; }
       runner.cancel();
@@ -139,7 +141,6 @@ function createWindow() {
 const send = (channel, data) => { if (win && !win.isDestroyed()) win.webContents.send(channel, data); };
 
 function buildMenu() {
-  const isMac = process.platform === 'darwin';
   const cmd = (action) => () => send('menu', action);
   const theme = settings.get('theme');
   const template = [
@@ -154,8 +155,10 @@ function buildMenu() {
         { label: 'Convert', accelerator: 'CmdOrCtrl+Enter', click: cmd('convert') },
         { label: 'Cancel All', accelerator: 'CmdOrCtrl+.', click: cmd('cancel') },
         { type: 'separator' },
-        { label: 'Remove Finished from List', accelerator: 'CmdOrCtrl+Shift+Backspace', click: cmd('clear-done') },
-        { label: 'Clear List', accelerator: 'CmdOrCtrl+Backspace', click: cmd('clear') },
+        // The page handles these two keys itself, so that in a text box they still
+        // delete text (Cmd+Backspace deletes to the start of the line on macOS).
+        { label: 'Remove Finished from List', accelerator: 'CmdOrCtrl+Shift+Backspace', registerAccelerator: false, click: cmd('clear-done') },
+        { label: 'Clear List', accelerator: 'CmdOrCtrl+Backspace', registerAccelerator: false, click: cmd('clear') },
         { type: 'separator' },
         isMac ? { role: 'close' } : { role: 'quit', label: 'Exit' },
       ],
@@ -193,10 +196,12 @@ function buildMenu() {
         ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }]),
       ],
     },
+    // Minimize (Cmd+M), Zoom and Bring All to Front, as in every Mac app.
+    ...(isMac ? [{ role: 'windowMenu' }] : []),
     {
-      label: 'Help',
+      role: 'help',
       submenu: [
-        { label: 'How to Use & Supported Formats', accelerator: 'F1', click: cmd('help') },
+        { label: 'How to Use & Supported Formats', accelerator: isMac ? 'Cmd+?' : 'F1', click: cmd('help') },
         { label: 'Extra Programs (LibreOffice, Pandoc…)', click: cmd('tools') },
         { label: 'Open Log File', click: () => shell.openPath(logger.file) },
       ],
@@ -396,25 +401,69 @@ function pathsFromArgv(argv) {
     && path.resolve(a) !== path.resolve(process.execPath) && fs.existsSync(a));
 }
 
+// macOS: files opened with the app (Finder's "Open With", dropping them on
+// the Dock icon) arrive as open-file events, which can come before the
+// window exists.
+const pendingOpen = [];
+let quitting = false;
+let started = false; // settings and the converter are ready, so windows can open
+app.on('open-file', (e, file) => {
+  e.preventDefault();
+  if (win && !win.webContents.isLoading()) {
+    send('add-paths', [file]);
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  } else {
+    pendingOpen.push(file);
+    if (started && !win) { createWindow(); flushPendingOpen(); }
+  }
+});
+
+// Sends files that were opened before the window was ready.
+function flushPendingOpen() {
+  if (!win || !pendingOpen.length) return;
+  const files = pendingOpen.splice(0);
+  if (win.webContents.isLoading()) win.webContents.once('did-finish-load', () => send('add-paths', files));
+  else send('add-paths', files);
+}
+
+// A copy of the app downloaded with a browser is "quarantined" by macOS.
+// Once the person has agreed to open the app, that mark is cleared from the
+// app's own folder, so its helper programs (FFmpeg, 7-Zip, yt-dlp, Deno)
+// aren't each blocked as "from an unidentified developer".
+function clearQuarantine() {
+  const bundle = path.resolve(process.execPath, '..', '..', '..');
+  if (!isMac || !app.isPackaged || !bundle.endsWith('.app')) return Promise.resolve();
+  return new Promise((resolve) => {
+    require('child_process').execFile('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', bundle], { timeout: 30000 }, (err) => {
+      resolve(err ? `couldn't clear quarantine on ${bundle}: ${err.message}` : null);
+    });
+  });
+}
+
 // Single instance: opening the app again (e.g. "Open with") adds the files
 // to the existing window.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', (_e, argv) => {
+    if (!win && started) createWindow();
     if (!win) return;
     if (win.isMinimized()) win.restore();
     win.focus();
-    const files = pathsFromArgv(argv);
-    if (files.length) send('add-paths', files);
+    pendingOpen.push(...pathsFromArgv(argv));
+    flushPendingOpen();
   });
 
   app.whenReady().then(async () => {
+    const quarantine = clearQuarantine(); // before any helper program is started
     const dataDir = app.getPath('userData');
     settings = new Settings(dataDir);
     logger = new Logger(path.join(dataDir, 'logs'));
     logger.log(`File Converter ${app.getVersion()} starting on ${process.platform} ${process.arch}`);
     nativeTheme.themeSource = settings.get('theme');
+    const quarantineError = await quarantine;
+    if (quarantineError) logger.log(quarantineError);
     await refreshTools();
     runner = new JobRunner({
       getTools: toolsForEngine,
@@ -469,16 +518,28 @@ function recordDownload(u) {
 // Files passed on the command line (e.g. "Open with File Converter").
     const initial = pathsFromArgv(process.argv);
     if (initial.length) win.webContents.once('did-finish-load', () => send('add-paths', initial));
+    started = true;
+    flushPendingOpen();
 
+    // macOS: clicking the Dock icon after closing the window opens a new one.
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      flushPendingOpen();
     });
   });
 
+  app.on('before-quit', () => { quitting = true; });
+
+  // On macOS the app stays open (in the Dock) when its window is closed, as
+  // Mac apps do, so the converter and downloader are kept for the next window.
   app.on('window-all-closed', () => {
+    if (history) history.save();
+    if (!isMac) app.quit();
+  });
+
+  app.on('will-quit', () => {
     if (runner) runner.dispose();
     if (downloader) downloader.dispose();
     if (history) history.save();
-    if (process.platform !== 'darwin') app.quit();
   });
 }

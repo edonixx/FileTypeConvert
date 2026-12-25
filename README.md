@@ -35,6 +35,33 @@ Use **Settings → Apps → File Converter → Uninstall**. It asks whether to r
 
 Files you converted or downloaded are kept either way.
 
+## Installing on macOS
+
+Needs macOS 12 Monterey or newer.
+
+1. From the [Releases](../../releases) page, download the .dmg for your Mac:
+   - **File-Converter-x.y.z-Apple-Silicon.dmg** for Macs with an M1 chip or newer (most Macs from
+     late 2020 on),
+   - **File-Converter-x.y.z-Intel.dmg** for Macs with an Intel processor.
+
+   Not sure? Open the Apple menu → **About This Mac**: it says **Chip: Apple M…** or
+   **Processor: …Intel…**.
+2. Open the .dmg and drag **File Converter** onto the **Applications** folder.
+3. The app isn't signed with an Apple Developer ID yet, so the first time you open it macOS says it
+   "could not verify" File Converter. Click **Done** (not Move to Trash), then open
+   **System Settings → Privacy & Security**, scroll down to the message about File Converter, click
+   **Open Anyway**, and confirm with your password. After that it opens normally.
+   (On macOS 14 and older you can instead Control-click the app in Applications and choose **Open**.)
+
+The Mac app includes FFmpeg, 7-Zip, yt-dlp and Deno, like the Windows one. VB-CABLE is Windows-only.
+To add files you can also drop them on the app's Dock icon, or Control-click a file in Finder and
+choose **Open With → File Converter**.
+
+### Uninstalling on macOS
+
+Drag **File Converter** from Applications to the Trash. To also remove your history and settings,
+delete the folder `~/Library/Application Support/File Converter` (in Finder: **Go → Go to Folder…**).
+
 ## Using it
 
 1. **Add files.** Drag files or whole folders into the window, or use **Add files** / **Add folder**.
@@ -68,12 +95,12 @@ problem it hit and what to do.
 Only download videos you made yourself or have permission to use. The app says so in the download
 window.
 
-The Windows app ships [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [Deno](https://deno.com) (the
+The Windows and Mac apps ship [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [Deno](https://deno.com) (the
 JavaScript runtime yt-dlp needs for YouTube). YouTube changes often and old versions of yt-dlp stop
 working, so the app runs yt-dlp from a copy in its data folder that can update itself: when a download
 fails for an unknown reason, it updates yt-dlp and tries once more, and **Update the downloader** in
-the download window does it on demand. On macOS and Linux, install `yt-dlp` and `deno` (or Node.js
-22+) yourself.
+the download window does it on demand. On Linux, install `yt-dlp` and `deno` (or Node.js 22+)
+yourself.
 
 ### Features
 
@@ -126,7 +153,8 @@ the download window does it on demand. On macOS and Linux, install `yt-dlp` and 
 | Ctrl+ + / Ctrl+ − | Bigger / smaller text |
 | F1 | Help and the full list of supported formats |
 
-(On macOS use ⌘ instead of Ctrl.)
+On macOS use ⌘ instead of Ctrl (⌘↩ to convert, ⌫ to remove files from the list, ⌘? for help).
+The app's own Help → Keyboard shortcuts list shows the Mac keys on a Mac.
 
 ## Supported conversions
 
@@ -301,30 +329,36 @@ npm run try-download # a real YouTube download, MP4 and MP3, with yt-dlp from ve
 
 ### Building installers
 
-The **Windows installer** is built by GitHub Actions (`.github/workflows/windows.yml`) on a Windows
-machine for every pull request; download it from the run's **File-Converter-Windows** artifact. To
-publish a release, set `version` in `package.json`, then push a matching tag
-(`git tag v1.0.0 && git push origin v1.0.0`); the setup `.exe` and the portable `.exe` are attached
-to a GitHub Release automatically.
+The installers are built by GitHub Actions (`.github/workflows/installers.yml`) for every pull
+request: the Windows installer on a Windows machine, and the two Mac .dmg files on an Apple Silicon
+Mac and an Intel Mac. Each Mac build is installed from its .dmg and then converts a set of sample
+files through the app's window (`scripts/app-check.js`); screenshots are kept as the run's
+**Screenshots-macOS-…** artifacts. Download the installers from the run's **File-Converter-Windows**,
+**File-Converter-macOS-Apple-Silicon** and **File-Converter-macOS-Intel** artifacts. To publish a
+release, set `version` in `package.json`, then push a matching tag
+(`git tag v1.0.0 && git push origin v1.0.0`); once every build has passed, all the installers are
+attached to one GitHub Release.
 
 To build locally:
 
 ```sh
 npm run dist:win     # Windows one-click installer + portable .exe — run on Windows
-npm run dist:mac     # macOS .dmg — run on a Mac
+npm run dist:mac     # macOS .dmg for the Mac you're on — run on a Mac
 npm run dist:linux   # Linux AppImage and .deb
 ```
 
-For YouTube downloads in a local Windows build, put `yt-dlp.exe` and `deno.exe` in `vendor/bin/`
-first (the workflow shows where to get them); they're packaged into `resources/bin`.
+For YouTube downloads in a local build, put yt-dlp and Deno in `vendor/bin/` first: `yt-dlp.exe`
+and `deno.exe` on Windows, `yt-dlp` (renamed from `yt-dlp_macos`) and `deno` on a Mac (the workflow
+shows where to get them). They're packaged into the app's resources `bin` folder.
 
 The VB-CABLE driver package is in `build/vb-cable/`, unmodified, and `build/installer.nsh` installs it.
 To update it, replace the folder's contents with the new package from
 [vb-cable.com](https://www.vb-cable.com) and update the checksums in `tests/vbcable.test.js`.
 
 Output goes to `dist/`. Each platform's installer must be built on that platform (bundled FFmpeg,
-7-Zip and sharp are platform-specific). The installers are not code-signed yet, so Windows
-SmartScreen and macOS Gatekeeper will warn on first launch.
+7-Zip and sharp are platform-specific, and a Mac build is for the kind of Mac it's built on). The
+installers are not code-signed yet (the Mac app has an ad-hoc signature), so Windows SmartScreen and
+macOS Gatekeeper will warn on first launch.
 
 ### Project layout
 
@@ -364,7 +398,7 @@ File Converter's own code is released under the [MIT licence](LICENSE).
 
 The packaged app also bundles third-party software under its own licences, including FFmpeg (GPL
 build, via `ffmpeg-static`), 7-Zip (LGPL, via `7zip-bin`), MuPDF (AGPL-3.0, via `mupdf`), sharp and
-libvips (Apache-2.0 / LGPL-3.0), and on Windows yt-dlp (Unlicense) and Deno (MIT). Because MuPDF is
+libvips (Apache-2.0 / LGPL-3.0), and on Windows and macOS yt-dlp (Unlicense) and Deno (MIT). Because MuPDF is
 AGPL-3.0 and FFmpeg is GPL, the installers as a whole are distributed under the terms of those
 licences: the complete source code for every release is this repository at the matching tag, and
 the sources of the bundled components are available from their projects.

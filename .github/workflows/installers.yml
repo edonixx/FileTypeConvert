@@ -1,0 +1,315 @@
+# Builds the installers on real Windows and Mac machines, because the
+# bundled FFmpeg, 7-Zip, sharp, yt-dlp and Deno must be built for each one.
+#
+# - Windows: File-Converter-Setup-x.y.z.exe and a portable .exe.
+# - macOS: File-Converter-x.y.z-Apple-Silicon.dmg (M1 and newer) and
+#   File-Converter-x.y.z-Intel.dmg, each installed and tested on a Mac of
+#   that kind, converting real files through the app's window.
+#
+# - Every pull request and manual run: the installers are attached to the
+#   run as artifacts (Actions tab -> the run -> "File-Converter-Windows",
+#   "File-Converter-macOS-Apple-Silicon", "File-Converter-macOS-Intel").
+# - Pushing a version tag (e.g. `git tag v1.0.0 && git push origin v1.0.0`):
+#   once every build has passed, they're all published as one GitHub Release.
+name: Installers
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      # yt-dlp downloads from YouTube links; Deno is the JavaScript runtime
+      # yt-dlp needs for YouTube. Both are checked against their published
+      # SHA-256 sums. The app copies yt-dlp to its data folder on first run
+      # and keeps it up to date from there.
+      - name: Get yt-dlp and Deno
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p vendor/bin
+          cd vendor/bin
+          get() { curl -fsSL --retry 4 --retry-delay 5 -o "$1" "$2"; }
+          get yt-dlp.exe https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe
+          get SHA2-256SUMS https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS
+          grep -E ' yt-dlp\.exe$' SHA2-256SUMS | sha256sum -c -
+          get deno.zip https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip
+          get deno.sha256 https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip.sha256sum
+          want=$(grep -oiE '[0-9a-f]{64}' deno.sha256 | head -1 | tr 'A-F' 'a-f')
+          have=$(sha256sum deno.zip | cut -d' ' -f1)
+          test "$want" = "$have" || { echo "deno.zip checksum mismatch: $have != $want"; exit 1; }
+          unzip -o -q deno.zip deno.exe || powershell -NoProfile -Command "Expand-Archive -Force deno.zip ."
+          rm -f SHA2-256SUMS deno.zip deno.sha256
+          ./yt-dlp.exe --version
+          ./deno.exe --version
+          ls -la
+
+      - name: Build installer and portable app
+        run: npx electron-builder --win --x64 --publish never
+        env:
+          # Not code-signed yet: don't go looking for a certificate.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Check the packaged app has its converters
+        shell: bash
+        run: |
+          test -f "dist/win-unpacked/resources/app.asar.unpacked/node_modules/ffmpeg-static/ffmpeg.exe"
+          test -f "dist/win-unpacked/resources/app.asar.unpacked/node_modules/7zip-bin/win/x64/7za.exe"
+          ls dist/win-unpacked/resources/app.asar.unpacked/node_modules/@img | grep sharp-win32-x64
+          test -f "dist/win-unpacked/resources/bin/yt-dlp.exe"
+          test -f "dist/win-unpacked/resources/bin/deno.exe"
+          # Only the app itself belongs in app.asar. If a platform's "files" list
+          # in package.json has nothing but "!" entries, electron-builder packs
+          # the whole project folder, including a second copy of vendor/bin.
+          npx asar list dist/win-unpacked/resources/app.asar | tr '\\' '/' > asar-files.txt
+          grep -q '^/src/main/main.js$' asar-files.txt
+          if grep -E '^/(vendor|tests|docs|scripts)(/|$)' asar-files.txt; then echo 'Files that should not be packed'; exit 1; fi
+          ls -la dist/*.exe
+
+      # Installs for real (this machine is thrown away afterwards) and checks
+      # that the VB-CABLE driver came along with the app.
+      - name: Check the installer installs VB-CABLE
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $setup = Get-Item dist/File-Converter-Setup-*.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          if (-not (Test-Path "$env:LOCALAPPDATA/Programs/file-converter/File Converter.exe")) { throw 'File Converter was not installed' }
+          $key = 'HKLM:/SOFTWARE/Microsoft/Windows/CurrentVersion/Uninstall/VB:VBCABLE {87459874-1236-4469}'
+          if (-not (Test-Path -LiteralPath $key)) { throw 'VB-CABLE was not installed' }
+          pnputil /enum-drivers | Select-String -Context 1,5 'vbmmecable'
+
+      - name: Check that uninstalling can remove everything
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA/Programs/file-converter"
+          New-Item -ItemType Directory -Force "$env:APPDATA/File Converter" | Out-Null
+          Set-Content "$env:APPDATA/File Converter/settings.json" '{}'
+          Start-Process "$app/Uninstall File Converter.exe" -ArgumentList '/S','--remove-everything' -Wait
+          $left = @($app, "$env:APPDATA/File Converter", "$env:LOCALAPPDATA/file-converter-updater",
+            'HKLM:/SOFTWARE/Microsoft/Windows/CurrentVersion/Uninstall/VB:VBCABLE {87459874-1236-4469}') |
+            Where-Object { Test-Path -LiteralPath $_ }
+          if ($left) { throw "Left behind: $($left -join ', ')" }
+
+      # A real YouTube download with the packaged yt-dlp and Deno. YouTube
+      # sometimes blocks cloud machines, so this warns instead of failing.
+      - name: Try a YouTube download
+        continue-on-error: true
+        timeout-minutes: 5
+        run: node scripts/try-download.js dist/win-unpacked/resources/bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: File-Converter-Windows
+          path: dist/*.exe
+          if-no-files-found: error
+
+  mac:
+    name: macOS (${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Apple-Silicon
+            runner: macos-15
+            arch: arm64
+            lipo: arm64
+            deno: aarch64-apple-darwin
+            unpacked: dist/mac-arm64
+            # LibreOffice, Pandoc and Calibre are installed on this one, to
+            # check the app finds and uses them on a Mac.
+            extras: true
+          - label: Intel
+            runner: macos-15-intel
+            arch: x64
+            lipo: x86_64
+            deno: x86_64-apple-darwin
+            unpacked: dist/mac
+            extras: false
+    env:
+      APP: /Applications/File Converter.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      # yt-dlp_macos runs on both kinds of Mac. Both are checked against
+      # their published SHA-256 sums.
+      - name: Get yt-dlp and Deno
+        run: |
+          set -euo pipefail
+          mkdir -p vendor/bin
+          cd vendor/bin
+          get() { curl -fsSL --retry 4 --retry-delay 5 -o "$1" "$2"; }
+          get yt-dlp_macos https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos
+          get SHA2-256SUMS https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS
+          grep -E ' yt-dlp_macos$' SHA2-256SUMS | shasum -a 256 -c -
+          mv yt-dlp_macos yt-dlp
+          get deno.zip "https://github.com/denoland/deno/releases/latest/download/deno-${{ matrix.deno }}.zip"
+          get deno.sha256 "https://github.com/denoland/deno/releases/latest/download/deno-${{ matrix.deno }}.zip.sha256sum"
+          want=$(grep -oiE '[0-9a-f]{64}' deno.sha256 | head -1 | tr 'A-F' 'a-f')
+          have=$(shasum -a 256 deno.zip | cut -d' ' -f1)
+          test "$want" = "$have" || { echo "deno.zip checksum mismatch: $have != $want"; exit 1; }
+          unzip -o -q deno.zip deno
+          rm -f SHA2-256SUMS deno.zip deno.sha256
+          chmod +x yt-dlp deno
+          ./yt-dlp --version
+          ./deno --version
+
+      - name: Install LibreOffice, Pandoc and Calibre
+        if: matrix.extras
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          brew install pandoc
+          brew install --cask libreoffice calibre
+
+      - name: Convert every format on this Mac
+        run: npm run smoke
+
+      # No Apple Developer ID yet, so the app gets an ad-hoc signature, which
+      # Apple Silicon Macs need to run it at all. Opening it the first time
+      # needs "Open Anyway" (see the README).
+      - name: Build the .dmg
+        env:
+          # electron-builder skips signing for pull requests unless told otherwise;
+          # the ad-hoc signature needs no secrets, so sign them too.
+          CSC_FOR_PULL_REQUEST: 'true'
+        run: |
+          npx electron-builder --mac --${{ matrix.arch }} --publish never
+          version=$(node -p "require('./package.json').version")
+          mv dist/File-Converter-*-mac-${{ matrix.arch }}.dmg "dist/File-Converter-${version}-${{ matrix.label }}.dmg"
+          ls -la dist
+
+      - name: Check the packaged app
+        run: |
+          set -euo pipefail
+          app="${{ matrix.unpacked }}/File Converter.app"
+          res="$app/Contents/Resources"
+          un="$res/app.asar.unpacked/node_modules"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          # Everything that runs must be built for this kind of Mac.
+          { printf '%s\n' "$app/Contents/MacOS/File Converter" "$un/ffmpeg-static/ffmpeg" "$un/7zip-bin/mac/${{ matrix.arch }}/7za" \
+              "$res/bin/deno" "$res/bin/yt-dlp"
+            find "$un/@img" \( -name '*.node' -o -name 'libvips-cpp*.dylib' \) ; } > binaries.txt
+          grep -q 'sharp-darwin-${{ matrix.arch }}/' binaries.txt
+          while IFS= read -r bin; do
+            echo "$bin: $(lipo -archs "$bin")"
+            lipo -archs "$bin" | grep -qw "${{ matrix.lipo }}"
+          done < binaries.txt
+          "$un/ffmpeg-static/ffmpeg" -hide_banner -version | head -1
+          "$un/7zip-bin/mac/${{ matrix.arch }}/7za" i | head -3
+          "$res/bin/yt-dlp" --version
+          "$res/bin/deno" --version
+          npx asar list "$res/app.asar" > asar-files.txt
+          grep -q '^/src/main/main.js$' asar-files.txt
+          if grep -E '^/(vendor|tests|docs|scripts|build/vb-cable)(/|$)' asar-files.txt; then echo 'Files that should not be packed'; exit 1; fi
+          if find "$app" -path '*7zip-bin/win*' -o -path '*7zip-bin/linux*' | grep -q .; then echo 'Windows or Linux 7-Zip packed'; exit 1; fi
+          plutil -p "$app/Contents/Info.plist" | grep -E 'CFBundleShortVersionString|LSMinimumSystemVersion|CFBundleDocumentTypes'
+
+      # Installs it the way a person does: open the .dmg and copy the app to
+      # Applications.
+      - name: Install from the .dmg
+        run: |
+          set -euo pipefail
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" dist/File-Converter-*-${{ matrix.label }}.dmg
+          ls -la "$mnt"
+          test -L "$mnt/Applications"
+          ditto "$mnt/File Converter.app" "$APP"
+          hdiutil detach "$mnt"
+          codesign --verify --deep --strict "$APP"
+
+      - name: Convert files with the installed app
+        run: |
+          npm i --no-save --no-audit --no-fund playwright-core
+          expect=ffmpeg,sevenzip,ytdlp,deno
+          if [ "${{ matrix.extras }}" = true ]; then expect="$expect,pandoc,soffice,calibre"; fi
+          node scripts/app-check.js "$APP/Contents/MacOS/File Converter" --expect "$expect" --screens screens
+
+      # Also in the log as small JPEGs (base64), for reviewing them where
+      # artifacts can't be downloaded.
+      - name: Print screenshots
+        if: always()
+        run: |
+          for f in screens/*.png; do
+            [ -f "$f" ] || continue
+            sips -s format jpeg -s formatOptions 70 --resampleWidth 1180 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "::group::screenshot ${f%.png}.jpg"
+            base64 -i "${f%.png}.jpg" | fold -w 4000
+            echo "::endgroup::"
+            rm "${f%.png}.jpg"
+          done
+
+      # YouTube sometimes blocks cloud machines, so this warns instead of failing.
+      - name: Try a YouTube download
+        continue-on-error: true
+        timeout-minutes: 5
+        run: node scripts/try-download.js "$APP/Contents/Resources/bin"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: File-Converter-macOS-${{ matrix.label }}
+          path: dist/*.dmg
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Screenshots-macOS-${{ matrix.label }}
+          path: screens/
+          if-no-files-found: ignore
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: File-Converter-*
+          path: installers
+          merge-multiple: true
+
+      - run: ls -la installers
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: installers/*
+          generate_release_notes: true

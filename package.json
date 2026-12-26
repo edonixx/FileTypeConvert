@@ -64,14 +64,54 @@
     ],
     "mac": {
       "target": [
-        "dmg"
+        {
+          "target": "dmg"
+        }
       ],
       "category": "public.app-category.utilities",
       "icon": "build/icon.png",
+      "minimumSystemVersion": "12.0",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "File-Converter-${version}-mac-${arch}.${ext}",
       "files": [
         "package.json",
         "!node_modules/7zip-bin/{linux,win}/**"
-      ]
+      ],
+      "extraResources": [
+        {
+          "from": "vendor/bin",
+          "to": "bin",
+          "filter": [
+            "yt-dlp",
+            "deno"
+          ]
+        }
+      ],
+      "extendInfo": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Any file",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.data",
+              "public.content",
+              "public.folder"
+            ]
+          }
+        ],
+        "NSDesktopFolderUsageDescription": "File Converter needs to read the files you add from your Desktop and save converted files there.",
+        "NSDocumentsFolderUsageDescription": "File Converter needs to read the files you add from Documents and save converted files there.",
+        "NSDownloadsFolderUsageDescription": "File Converter needs to read the files you add from Downloads and save converted files and downloads there.",
+        "NSRemovableVolumesUsageDescription": "File Converter needs to read and save files on USB drives and memory cards you choose.",
+        "NSNetworkVolumesUsageDescription": "File Converter needs to read and save files on network drives you choose."
+      }
+    },
+    "dmg": {
+      "title": "File Converter ${version}",
+      "writeUpdateInfo": false
     },
     "win": {
       "target": [

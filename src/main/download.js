@@ -14,6 +14,7 @@ const { place } = require('../engine/index');
 const { ConvertError } = require('../engine/errors');
 
 const isWin = process.platform === 'win32';
+const isMac = process.platform === 'darwin';
 
 const VIDEO_QUALITIES = {
   best: { label: 'Best available', height: null },
@@ -371,7 +372,7 @@ class Downloader extends EventEmitter {
     const tools = await this.getTools();
     if (!tools.ytdlp) {
       throw new ConvertError("The downloader (yt-dlp) isn't installed.",
-        isWin ? 'It normally comes with the app. Reinstalling the app should restore it.' : 'Install yt-dlp (for example "pip install yt-dlp" or your package manager), then try again.');
+        isWin || isMac ? 'It normally comes with the app. Reinstalling the app should restore it.' : 'Install yt-dlp (for example "pip install yt-dlp" or your package manager), then try again.');
     }
     if (!tools.ffmpeg) throw new ConvertError("FFmpeg couldn't be started, so videos can't be saved.", 'Reinstalling the app should fix this.');
     let dest = job.outDir;
@@ -493,7 +494,7 @@ class Downloader extends EventEmitter {
         },
       });
     } catch (e) {
-      return { ok: false, error: new ConvertError("The downloader couldn't be started.", isWin ? 'Reinstalling the app should fix this.' : 'Check yt-dlp is installed and works from a terminal.', e.message), retry: false };
+      return { ok: false, error: new ConvertError("The downloader couldn't be started.", isWin || isMac ? 'Reinstalling the app should fix this.' : 'Check yt-dlp is installed and works from a terminal.', e.message), retry: false };
     }
     if (job.controller.signal.aborted) return { ok: false, error: new Error('cancelled'), retry: false };
     if (!file || !exists(file)) {

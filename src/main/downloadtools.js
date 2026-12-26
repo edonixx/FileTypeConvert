@@ -1,7 +1,7 @@
 // Finds yt-dlp and a JavaScript runtime for it (Deno, or Node.js 22+),
 // which yt-dlp needs to read YouTube pages.
 //
-// The Windows app ships both in resources/bin. yt-dlp is copied from there
+// The Windows and macOS apps ship both in resources/bin. yt-dlp is copied from there
 // into the app's data folder and run from that copy, so it can update
 // itself (YouTube changes often and old versions stop working) without
 // needing to write into the install folder.
@@ -50,6 +50,8 @@ async function findDownloadTools({ bundledDir, dataDir, log = () => {} }) {
         fs.mkdirSync(path.dirname(copy), { recursive: true });
         fs.copyFileSync(bundled, `${copy}.tmp`);
         if (!isWin) fs.chmodSync(`${copy}.tmp`, 0o755);
+        // macOS would block a copy that still carries the download's quarantine mark.
+        if (process.platform === 'darwin') await output('/usr/bin/xattr', ['-d', 'com.apple.quarantine', `${copy}.tmp`]);
         fs.renameSync(`${copy}.tmp`, copy);
         version = vBundled;
       } else {

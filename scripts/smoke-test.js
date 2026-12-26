@@ -41,7 +41,13 @@ async function makeSamples(tools) {
   fs.writeFileSync(f('config.yaml'), 'server:\n  host: localhost\n  port: 8080\nfeatures: [a, b]\n');
   fs.writeFileSync(f('settings.toml'), 'title = "Example"\n[owner]\nname = "Tom"\n[[items]]\nid = 1\n[[items]]\nid = 2\n');
   fs.writeFileSync(f('catalog.xml'), '<?xml version="1.0"?><catalog><book id="1"><title>A</title><price>9.5</price></book><book id="2"><title>B</title><price>12</price></book></catalog>');
-  ff('-f', 'lavfi', '-i', 'sine=frequency=300:duration=2', '-ar', '8000', '-ac', '1', '-c:a', 'libopencore_amrnb', f('voice.amr'));
+  // FFmpeg reads AMR by itself, but writing it needs libopencore, which the
+  // Apple Silicon FFmpeg build doesn't have: then use a ready-made sample.
+  try {
+    ff('-f', 'lavfi', '-i', 'sine=frequency=300:duration=2', '-ar', '8000', '-ac', '1', '-c:a', 'libopencore_amrnb', f('voice.amr'));
+  } catch {
+    fs.copyFileSync(path.join(__dirname, '..', 'tests', 'fixtures', 'voice.amr'), f('voice.amr'));
+  }
   ff('-f', 'lavfi', '-i', 'testsrc=duration=1:size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=duration=1', '-c:v', 'mpeg2video', '-c:a', 'mp2', '-shortest', f('old.mpg'));
   ff('-f', 'lavfi', '-i', 'testsrc=duration=1:size=320x240:rate=25', '-f', 'lavfi', '-i', 'sine=duration=1', '-c:v', 'libx264', '-c:a', 'aac', '-shortest', f('camcorder.ts'));
   ff('-f', 'lavfi', '-i', 'testsrc=duration=1:size=176x144:rate=15', '-f', 'lavfi', '-i', 'sine=duration=1', '-c:v', 'libx264', '-c:a', 'aac', '-ar', '16000', '-shortest', f('phone.3gp'));

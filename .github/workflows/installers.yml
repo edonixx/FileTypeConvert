@@ -262,6 +262,20 @@ jobs:
           if [ "${{ matrix.extras }}" = true ]; then expect="$expect,pandoc,soffice,calibre"; fi
           node scripts/app-check.js "$APP/Contents/MacOS/File Converter" --expect "$expect" --screens screens
 
+      # Also in the log as small JPEGs (base64), for reviewing them where
+      # artifacts can't be downloaded.
+      - name: Print screenshots
+        if: always()
+        run: |
+          for f in screens/*.png; do
+            [ -f "$f" ] || continue
+            sips -s format jpeg -s formatOptions 70 --resampleWidth 1180 "$f" --out "${f%.png}.jpg" >/dev/null
+            echo "::group::screenshot ${f%.png}.jpg"
+            base64 -i "${f%.png}.jpg" | fold -w 4000
+            echo "::endgroup::"
+            rm "${f%.png}.jpg"
+          done
+
       # YouTube sometimes blocks cloud machines, so this warns instead of failing.
       - name: Try a YouTube download
         continue-on-error: true

@@ -36,7 +36,7 @@
 
   // Shortcuts are written the Windows way (Ctrl+O). On a Mac they're shown
   // with Mac keys (⌘O).
-  const MAC_KEYS = { 'Ctrl+H': '⌘Y', 'Ctrl + / Ctrl −': '⌘ + / ⌘ −', Delete: '⌫ Delete', F1: '⌘?' };
+  const MAC_KEYS = { 'Ctrl+H': '⌘Y', 'Enter (on a file)': 'Return (on a file)', 'Ctrl + / Ctrl −': '⌘ + / ⌘ −', Delete: '⌫ Delete', F1: '⌘?' };
   function keys(text) {
     if (!meta || meta.platform !== 'darwin') return text;
     if (MAC_KEYS[text]) return MAC_KEYS[text];
